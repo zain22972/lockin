@@ -77,7 +77,7 @@ curl -X POST http://127.0.0.1:8000/roast-voice -H "Content-Type: application/jso
 
 ## Frontend (React + Vite + TS)
 
-Mobile-first dark-neon Gen Z single page: **LOCK IN** header, hero mascot with speech-bubble roast/cheer, chat-style task composer + big mic button, tabs **🔒 Lock In · 🃏 Cards · 📊 Stats**.
+Mobile-first dark-neon Gen Z single page: **LOCK IN** header, hero mascot with speech-bubble roast/cheer, chat-style task composer + big mic button, tabs **🔒 Lock In · 🃏 Cards · 🔔 Roasts · 📊 Stats**.
 
 - Controls: character male/female toggle, roast slider 0–100 (`Soft · Gen Z · Savage`), swear filter (ON by default), Done / Delayed / Streak steppers.
 - Result: 3-step checklist, **FIRST STEP — DO THIS RIGHT NOW** box with task type, ▶ **Play roast voice** (Bulbul base64 WAV).
@@ -91,7 +91,18 @@ Mobile-first dark-neon Gen Z single page: **LOCK IN** header, hero mascot with s
 | **Locked In Bot / Girl Boss** | Sharp suit, confident grin, gold-framed sunglasses | Gold/green rays + particles | High aura | Epic (Legendary on streak) |
 
 - Collection binder, pack-open reveal with glow by rarity, share buttons (Copy / WhatsApp / X / LinkedIn), copy with `@SarvamAI` + `@SarvamForDevs`.
-- Progress (aura, streak, sessions, cards) persists in `localStorage`. URL demo params: `?demo=cooked`, `?demo=performative`, `?demo=locked`, `?character=female`, `?seed=1`, `?tab=cards`.
+- Progress (aura, streak, sessions, cards) persists in `localStorage`. URL demo params: `?demo=cooked`, `?demo=performative`, `?demo=locked`, `?character=female`, `?seed=1`, `?tab=cards` or `?tab=roasts`.
+
+### 🔔 Roast reminders — Zomato-style notifications (`Roasts` tab)
+
+Deterministic order-status-style nudges (no LLM credits): **"Cooked Bot watching."**, roast → hype by your state, a bottom toast card with **LOCK IN NOW →** CTA, plus optional desktop notification.
+
+- **Browser opt-in:** tap **🔔 Enable browser alerts** → browser permission prompt. Denied/unsupported browsers still get in-app toasts and auto reminders.
+- **Triggered while the tab is open:** tap **Delayed**, timer not started after 2 min, idle 10 min with a task, or streak still open at 8 PM.
+- **Frequency cap:** max **3 auto roasts per rolling hour** with a **10-min gap** between sends; quota dots + countdown shown. Manual **Send a demo roast** buttons bypass quiet hours and don't consume quota.
+- **Quiet hours:** ON by default **22:00 → 07:00** local (overnight windows supported, editable with time pickers, toggleable). Auto roasts pause and show "paused until 07:00"; demos still fire.
+- Tone by state: Cooked Bot / Girlllll = **STRONG**, Performative Bot / Girlie = **MEDIUM**, Locked In Bot / Girl Boss = **HYPE** (never roasts).
+- **Limit:** runs only while the tab is open — no push server/service worker yet (closed-tab reminders would need a later PWA push setup).
 
 ### Run frontend
 
@@ -102,6 +113,7 @@ copy .env.example .env     # VITE_API_URL=http://127.0.0.1:8000 (default already
 npm run dev                # http://localhost:5173  (or 127.0.0.1 — both CORS-allowed)
 npm run build              # tsc --noEmit && vite build
 npm run preview            # serve production build on :5173
+npm test                   # node --test tests/notifications.test.mjs (19 tests)
 ```
 
 ### Demo flow (backend + frontend)
@@ -123,11 +135,75 @@ npm run preview            # serve production build on :5173
 |---|---|---|
 | ![mobile cooked](docs/screenshots/mobile-cooked.png) | ![pack](docs/screenshots/mobile-pack-opened.png) | ![binder](docs/screenshots/mobile-binder.png) |
 
+| Mobile — Roast reminders (quiet hours + toast) |
+|---|
+| ![roast toast](docs/screenshots/mobile-roast-toast.png) |
+
+## Deploy (live demo) — Render backend + Vercel frontend
+
+Free tier only. Deploy **backend first** so you have its URL for the frontend env var.
+
+### 1) Backend → Render (Web Service)
+
+1. Go to https://dashboard.render.com → **New +** → **Web Service**.
+2. Connect GitHub → pick **zain22972/lockin** (make sure the repo is public).
+3. Settings:
+   - **Name:** `lockin-api` (any)
+   - **Root Directory:** leave empty (repo root)
+   - **Runtime:** Python 3
+   - **Build Command:** `pip install -r requirements.txt`
+   - **Start Command:** `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
+   - **Instance Type:** Free
+4. **Environment Variables** (Advanced → Add Environment Variable):
+   - `SARVAM_API_KEY` = your real key from https://indus.sarvam.ai
+   - `CORS_ORIGINS` = your Vercel URL from step 2, e.g. `https://lockin.vercel.app` (comma-separate multiple; you can add it after Vercel gives you the domain)
+   - `CORS_ORIGIN_REGEX` = `https://.*\.vercel\.app` (optional — allows Vercel preview URLs)
+   - Leave `USE_MOCK_SARVAM` unset (or `false`).
+5. Click **Create Web Service** → wait for **Live**. Copy the URL `https://<name>.onrender.com`.
+6. Verify: open `https://<name>.onrender.com/health` → `{"status":"ok",...}`. Free instances sleep; the first request takes ~30–50 s to wake.
+
+### 2) Frontend → Vercel (Vite static)
+
+1. Go to https://vercel.com → **Add New…** → **Project**.
+2. Import **zain22972/lockin**.
+3. Configure:
+   - **Root Directory:** `frontend`
+   - **Framework Preset:** `Vite` (auto-detected; `frontend/vercel.json` sets build `npm run build`, output `dist`)
+   - **Install Command:** `npm install` (default)
+4. **Environment Variables:** `VITE_API_URL` = `https://<name>.onrender.com` (no trailing slash). Add for Production (and Preview if you want).
+5. Click **Deploy** → copy the live URL `https://<app>.vercel.app`.
+6. Go back to Render → your service → **Environment** → set/update `CORS_ORIGINS=https://<app>.vercel.app` (and re-deploy if Render asks). If you set `CORS_ORIGIN_REGEX`, preview deploys work too.
+7. Smoke test on the live URL: open it on mobile → send a task → hear roast voice → start timer → open a pack. Voice needs **HTTPS** (Vercel provides it) and mic permission.
+
+### Env var cheat sheet
+
+| Where | Variable | Value |
+|---|---|---|
+| Render | `SARVAM_API_KEY` | real key (secret, never commit) |
+| Render | `CORS_ORIGINS` | `https://<app>.vercel.app` |
+| Render | `CORS_ORIGIN_REGEX` | `https://.*\.vercel\.app` (optional previews) |
+| Vercel | `VITE_API_URL` | `https://<name>.onrender.com` |
+| Local backend `.env` | `SARVAM_API_KEY` | real key; leave CORS vars unset |
+| Local frontend `.env` | `VITE_API_URL` | `http://127.0.0.1:8000` |
+
+### Demo script
+
+See **[DEMO_SCRIPT.md](DEMO_SCRIPT.md)** — a 60-second recording script (voice task → real 105B roast → Bulbul voice → timer → card pack → roast reminder toast) with backup notes.
+
+### Live demo checklist
+
+- [ ] `GET https://<name>.onrender.com/health` returns ok
+- [ ] Vercel URL loads and calls the Render API without CORS errors
+- [ ] One live `/task`, `/voice-task` (mic allowed), `/roast-voice` work
+- [ ] Roasts tab: enable browser alerts, send demo toast, quiet-hours/cap visible
+- [ ] Paste `https://<app>.vercel.app` into the leaderboard form + README top
+
 ## Test
 
 ```bash
-python -m pytest backend/tests -v    # 13 tests, all mock mode — zero credits
+python -m pytest backend/tests -v    # 15 tests, all mock mode — zero credits
 cd frontend && npm run build         # TypeScript check + Vite production build
+cd frontend && npm test              # 19 notification rule tests (tone, quiet hours, cap)
 ```
 
 ## Roadmap
@@ -136,7 +212,8 @@ cd frontend && npm run build         # TypeScript check + Vite production build
 - **Part 2 (Dec 25)** ✅ Saaras voice in, Bulbul voice out, bot states, slider/filter/character, everyday task agent
 - **M3 (Dec 28)** ✅ React UI, 25-min timer with pause warning, streaks, aura, localStorage
 - **Part 3 (Dec 28)** ✅ Mascot LOCKY state evolution, collectible cards + pack opening + binder + share, screenshots, README
-- **M4 (Dec 29–30)** Demo video, optional polish (share card image, real mic test on phone)
+- **Part 4 (Dec 29–30)** ✅ Zomato-style roast reminders (opt-in, toast, 3/hr cap, quiet hours), deploy prep (Render + Vercel), 60-sec demo script, leaderboard Building update
+- **Submit (Dec 30)** Final leaderboard submission: paste live link + demo video, add social posts, product feedback form
 
 ## Team
 

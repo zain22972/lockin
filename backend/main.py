@@ -3,6 +3,7 @@
 Part 2: voice in (Saaras), voice roast out (Bulbul), bot behaviour system.
 """
 
+import os
 from typing import List, Literal, Optional
 
 from dotenv import load_dotenv
@@ -16,16 +17,23 @@ from backend.services.sarvam_llm import roast_and_plan
 from backend.services.sarvam_stt import transcribe
 from backend.services.sarvam_tts import speak
 
+DEFAULT_CORS_ORIGINS = (
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
+)
+
+
+def cors_origins() -> List[str]:
+    """Comma-separated CORS_ORIGINS env var (e.g. the Vercel URL); local dev fallback."""
+    raw = os.environ.get("CORS_ORIGINS") or DEFAULT_CORS_ORIGINS
+    return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+
+
 app = FastAPI(title="LOCK IN", version="0.2.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
+    allow_origins=cors_origins(),
+    allow_origin_regex=os.environ.get("CORS_ORIGIN_REGEX") or None,
     allow_methods=["*"],
     allow_headers=["*"],
 )

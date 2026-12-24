@@ -2,11 +2,26 @@ import { useEffect, useState } from "react";
 
 const TOTAL = 25 * 60;
 
-export function FocusTimer({ onDone }: { onDone: () => void }) {
+export interface TimerStatus {
+  started: boolean;
+  running: boolean;
+}
+
+interface Props {
+  onDone: () => void;
+  /** Fires only when started/running change, so the parent can watch for procrastination. */
+  onStateChange?: (started: boolean, running: boolean) => void;
+}
+
+export function FocusTimer({ onDone, onStateChange }: Props) {
   const [remaining, setRemaining] = useState(TOTAL);
   const [running, setRunning] = useState(false);
   const [started, setStarted] = useState(false);
   const [pausedWarn, setPausedWarn] = useState(false);
+
+  useEffect(() => {
+    onStateChange?.(started, running);
+  }, [started, running, onStateChange]);
 
   useEffect(() => {
     if (!running) return;
@@ -51,7 +66,7 @@ export function FocusTimer({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <section className={`timer-card ${running ? "timer-running" : ""}`}>
+    <section id="focus-timer" className={`timer-card ${running ? "timer-running" : ""}`}>
       <div className="timer-head">
         <span className="sticker-label">25 MIN LOCK IN</span>
         <span className={`timer-status ${remaining === 0 ? "done" : running ? "live" : ""}`}>

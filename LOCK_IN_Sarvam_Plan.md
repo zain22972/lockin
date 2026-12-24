@@ -125,3 +125,28 @@ UI visual evolution depends on user behaviour. Same character identity, only exp
 
 - Same character identity throughout — expression, outfit, background, aura evolve with state.
 - Card art uses the same evolution. Add to M4 polish (Dec 29-30) with cards/mascot LOCKY.
+
+## Part 4 — done (Dec 29-30): reminders + deploy prep + demo script
+
+- Zomato-style roast reminders in React: browser notification opt-in, bottom toast with LOCK IN NOW CTA, manual demos, auto triggers (delayed, timer not started 2 min, idle 10 min, streak dying 8 PM), frequency cap 3/hour + 10-min gap, quiet hours 22:00-07:00 (overnight, toggleable). Runs while tab open — no push server.
+- Deploy: Render backend (Python) + Vercel frontend (Vite). Env: `SARVAM_API_KEY`, `CORS_ORIGINS` (Vercel URL), optional `CORS_ORIGIN_REGEX` on Render; `VITE_API_URL` on Vercel. `frontend/vercel.json`. README has exact click steps + env cheat sheet.
+- `DEMO_SCRIPT.md`: 60-second recording script with timestamps, exact words, expected screen, backup plan.
+- Tests: pytest 15 (incl. CORS), frontend `npm test` 19 notification rule tests, `npm run build` passes.
+
+## Leaderboard "Building" update — paste-ready (fill after deploy)
+
+Progress: **Building** → change to **Shipped** after video + live link are in.
+
+- **Registered email:** (your registered email)
+- **Name:** Zain
+- **Team name:** solo (or leave blank)
+- **Discord username:** (your Discord handle)
+- **GitHub public repo:** https://github.com/zain22972/lockin
+- **Live link:** `https://<your-app>.vercel.app` (from Vercel after deploy)
+- **Demo video:** `https://youtu.be/<unlisted-video-id>` (from DEMO_SCRIPT.md 60-sec recording)
+- **Sarvam products used (check):** Sarvam 105B (`sarvam-105b-conversations`), Saaras STT (`saaras:v4`), Bulbul TTS (`bulbul:v4-flash`) — all three live in public code (`backend/services/sarvam_llm.py`, `sarvam_stt.py`, `sarvam_tts.py`). Add Token Factory if the form lists it separately and it counts the 105B API usage.
+- **What is live (short description):**
+  "LOCK IN — Stop larping. Lock in. Gen Z voice task agent: speak or type the task you keep delaying (Hinglish/Hindi/English) → Saaras transcribes → Sarvam 105B roasts the larping and returns 3 concrete steps + a first action → Bulbul speaks the roast/cheer aloud → 25-min lock-in timer, aura/streak, state-evolving mascot LOCKY (Cooked / Performative / Locked In), collectible card packs + binder, and Zomato-style roast reminders (browser opt-in, toast, 3/hr cap, quiet hours). React + Vite frontend, FastAPI backend, mock fallback, 34 automated tests."
+- **Social posts (add via Add a social post form):** post 1 link + post 2 link (tag @SarvamAI @SarvamForDevs) — after posting.
+- **Product feedback form:** submit once with registered email (10 pts).
+- Final submission details: check Discord before Dec 30; submit early.

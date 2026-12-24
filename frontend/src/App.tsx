@@ -1,8 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { playBase64Wav, roastVoice, submitTask, submitVoice, voiceBlobSupported } from "./api";
 import { CardView } from "./components/CardView";
 import { Mascot } from "./components/Mascot";
-import { FocusTimer } from "./components/Timer";
+import { RoastCenter } from "./components/RoastCenter";
+import { RoastToast, type ActiveRoastToast } from "./components/RoastToast";
+import { FocusTimer, type TimerStatus } from "./components/Timer";
+import {
+  AUTO_RULES,
+  autoGate,
+  browserNotificationPermission,
+  buildReminder,
+  loadReminderHistory,
+  loadReminderSettings,
+  requestBrowserNotificationPermission,
+  saveReminderHistory,
+  saveReminderSettings,
+  showBrowserReminder,
+  type NotificationSupport,
+  type Reminder,
+  type ReminderScenario,
+  type ReminderSettings,
+} from "./lib/notifications";
 import {
   computeScore,
   makeCard,
@@ -15,9 +33,16 @@ import {
   type Tier,
 } from "./types";
 
-type Tab = "lockin" | "cards" | "stats";
+type Tab = "lockin" | "cards" | "roasts" | "stats";
 
 const STORAGE_KEY = "lockin_progress_v1";
+
+function localDateKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 const DEFAULT_BUBBLE: Record<Tier, string> = {
   bad: "Bro… we need to talk about your screen time. Name the task and lock in.",
   mid: "Aesthetic planning again? Cute. Say the task and lock in for real.",
@@ -51,6 +76,7 @@ function loadProgress(): Progress {
     fresh.aura = 185;
     fresh.streak = 3;
     fresh.sessions = 4;
+    fresh.lastSessionDate = localDateKey();
     fresh.cards = [
       sample("Cooked Bot", "bad", "male", "Common", 30, "Chaos", ["Larp Callout", "Doomscroll Detector", "Reality Check"]),
       sample("Performative Girlie", "mid", "female", "Rare", 55, "Showbiz", ["Fake Busy", "Aesthetic Plan", "Coffee Boost"]),
@@ -75,7 +101,9 @@ function readInit() {
     delayed: 0,
     streak: 0,
     result: null as TaskResponse | null,
-    tab: (tabParam === "cards" || tabParam === "stats" ? tabParam : "lockin") as Tab,
+    activeTask: "",
+    planAt: 0,
+    tab: (tabParam === "cards" || tabParam === "roasts" || tabParam === "stats" ? tabParam : "lockin") as Tab,
   };
   if (demo === "cooked") {
     init.delayed = 3;
@@ -114,6 +142,11 @@ function readInit() {
       score: 100,
       source: "demo",
     };
+  }
+  if (init.result) {
+    // Demo plans come with the RAG journey preselected so roast reminders have something real to watch.
+    init.activeTask = "RAG notes";
+    init.planAt = Date.now();
   }
   return init;
 }
@@ -196,8 +229,23 @@ export default function App() {
   const [lastAuraGain, setLastAuraGain] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
 
+  // roast reminders
+  const [roastToast, setRoastToast] = useState<ActiveRoastToast | null>(null);
+  const [activeTask, setActiveTask] = useState(init.activeTask);
+  const [planAt, setPlanAt] = useState(init.planAt);
+  const [lastActivityAt, setLastActivityAt] = useState(() => Date.now());
+  const [timerStatus, setTimerStatus] = useState<TimerStatus>({ started: false, running: false });
+  const [reminderSettings, setReminderSettings] = useState<ReminderSettings>(loadReminderSettings);
+  const [reminderHistory, setReminderHistory] = useState<number[]>(loadReminderHistory);
+  const [permission, setPermission] = useState<NotificationSupport>(() => browserNotificationPermission());
+
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const historyRef = useRef<number[]>(reminderHistory);
+  const deliveredKeysRef = useRef<Set<string>>(new Set());
+  const toastSeqRef = useRef(0);
+  const prevDelayedRef = useRef(init.delayed);
+  const delaySeqRef = useRef(0);
 
   useEffect(() => {
     try {
@@ -213,14 +261,141 @@ export default function App() {
     return () => clearTimeout(id);
   }, [toast]);
 
+  useEffect(() => {
+    if (!roastToast) return;
+    const id = setTimeout(() => setRoastToast(null), 8000);
+    return () => clearTimeout(id);
+  }, [roastToast?.id]);
+
+  useEffect(() => {
+    saveReminderSettings(reminderSettings);
+  }, [reminderSettings]);
+
+  useEffect(() => {
+    const refresh = () => setPermission(browserNotificationPermission());
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+
   const score = useMemo(() => computeScore(done, delayed, streak), [done, delayed, streak]);
   const tier: Tier = result ? result.bot_tier : tierFromScore(score);
   const stateLabel = stateName(tier, character);
   const bubbleText = result ? result.roast : DEFAULT_BUBBLE[tier];
   const intensityLabel = roastIntensity <= 33 ? "SOFT" : roastIntensity <= 66 ? "GEN Z" : "SAVAGE";
 
-  function applyResult(res: TaskResponse) {
+  // Latest reminder context for the background tick, without restarting its interval on every render.
+  const autoCtxRef = useRef<{
+    settings: ReminderSettings;
+    tier: Tier;
+    character: Character;
+    activeTask: string;
+    streak: number;
+  }>({ settings: reminderSettings, tier, character, activeTask, streak: progress.streak });
+  autoCtxRef.current = { settings: reminderSettings, tier, character, activeTask, streak: progress.streak };
+
+  const deliverReminder = useCallback((reminder: Reminder) => {
+    const id = ++toastSeqRef.current;
+    setRoastToast({ ...reminder, id });
+    return showBrowserReminder(reminder);
+  }, []);
+
+  /** Deliver an AUTOMATIC reminder through the full gate. Demos call deliverReminder directly. */
+  const tryAuto = useCallback(
+    (scenario: ReminderScenario, dedupeKey: string): boolean => {
+      if (deliveredKeysRef.current.has(dedupeKey)) return false;
+      const ctx = autoCtxRef.current;
+      const now = Date.now();
+      const gate = autoGate(ctx.settings, historyRef.current, now);
+      if (!gate.allowed) return false;
+
+      deliveredKeysRef.current.add(dedupeKey);
+      const nextHistory = [...historyRef.current, now].slice(-50);
+      historyRef.current = nextHistory;
+      setReminderHistory(nextHistory);
+      saveReminderHistory(nextHistory);
+      deliverReminder(
+        buildReminder({
+          scenario,
+          tier: ctx.tier,
+          character: ctx.character,
+          task: ctx.activeTask,
+          streak: ctx.streak,
+        }),
+      );
+      return true;
+    },
+    [deliverReminder],
+  );
+
+  const handleTimerState = useCallback((started: boolean, running: boolean) => {
+    setTimerStatus((prev) => (prev.started === started && prev.running === running ? prev : { started, running }));
+    if (running) setLastActivityAt(Date.now());
+  }, []);
+
+  // Task delayed -> nudge immediately (subject to auto toggle, quiet hours and cap).
+  useEffect(() => {
+    if (delayed > prevDelayedRef.current) {
+      delaySeqRef.current += 1;
+      tryAuto("task_delayed", `delayed:${delaySeqRef.current}`);
+    }
+    prevDelayedRef.current = delayed;
+  }, [delayed, tryAuto]);
+
+  // Background watch while the tab is open: timer not started -> procrastinating -> streak dying.
+  useEffect(() => {
+    function tick() {
+      if (!reminderSettings.autoEnabled) return;
+      const now = Date.now();
+      const hasTask = activeTask.trim().length > 0;
+
+      if (
+        hasTask &&
+        planAt > 0 &&
+        !timerStatus.started &&
+        !timerStatus.running &&
+        now - planAt >= AUTO_RULES.timerNotStartedMs
+      ) {
+        if (tryAuto("timer_not_started", `timer:${planAt}`)) return;
+      }
+
+      if (hasTask && planAt > 0 && !timerStatus.running && now - lastActivityAt >= AUTO_RULES.procrastinatingIdleMs) {
+        if (tryAuto("procrastinating", `procrastinate:${planAt}:${lastActivityAt}`)) return;
+      }
+
+      const today = localDateKey(new Date(now));
+      if (
+        progress.streak > 0 &&
+        progress.lastSessionDate !== today &&
+        new Date(now).getHours() >= AUTO_RULES.streakDyingHour
+      ) {
+        tryAuto("streak_dying", `streak:${today}`);
+      }
+    }
+
+    tick();
+    const id = setInterval(tick, AUTO_RULES.checkIntervalMs);
+    return () => clearInterval(id);
+  }, [
+    reminderSettings,
+    activeTask,
+    planAt,
+    timerStatus.started,
+    timerStatus.running,
+    lastActivityAt,
+    progress.streak,
+    progress.lastSessionDate,
+    tryAuto,
+  ]);
+
+  function applyResult(res: TaskResponse, rawTask: string) {
     setResult(res);
+    setActiveTask(rawTask);
+    setPlanAt(Date.now());
+    setLastActivityAt(Date.now());
     setChecked(Array(res.steps.length).fill(false));
     setError(null);
     setTab("lockin");
@@ -244,7 +419,7 @@ export default function App() {
         tasks_delayed: delayed,
         streak,
       });
-      applyResult(res);
+      applyResult(res, task);
       setTaskInput("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Backend unreachable — is it running on :8000?");
@@ -265,7 +440,7 @@ export default function App() {
         tasks_delayed: delayed,
         streak,
       });
-      applyResult(res);
+      applyResult(res, res.transcript || taskInput.trim() || "that task");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Voice upload failed — try typing instead.");
     } finally {
@@ -339,12 +514,55 @@ export default function App() {
       streak: p.streak + 1,
       sessions: p.sessions + 1,
       cards: [card, ...p.cards],
+      lastSessionDate: localDateKey(),
     }));
     setDone((d) => d + 1);
     setStreak(nextStreak);
+    setLastActivityAt(Date.now());
     setLastAuraGain(gain);
     setEarnedCard(card);
     setPackOpen(false);
+  }
+
+  async function enableAlerts() {
+    setReminderSettings((prev) => ({ ...prev, autoEnabled: true }));
+    if (permission === "default") {
+      const next = await requestBrowserNotificationPermission();
+      setPermission(next);
+    }
+  }
+
+  /** Manual demo: always shows the in-app toast; also fires a browser alert if allowed. Bypasses cap/quiet. */
+  function sendDemo(scenario: ReminderScenario): string {
+    const reminder = buildReminder({
+      scenario,
+      tier,
+      character,
+      task: activeTask.trim() || "RAG notes",
+      streak: progress.streak,
+    });
+    const nativeSent = deliverReminder(reminder);
+    if (nativeSent) return "Sent: in-app toast + browser notification.";
+    if (permission === "denied") return "Sent in-app toast only — browser alerts are blocked in browser settings.";
+    if (permission === "unsupported") return "Sent in-app toast only — this browser has no Notification API.";
+    return "Sent in-app toast only — click “Enable browser alerts” to add desktop pings.";
+  }
+
+  function resetReminderHistory() {
+    historyRef.current = [];
+    setReminderHistory([]);
+    saveReminderHistory([]);
+  }
+
+  function showPlainToast(msg: string) {
+    setRoastToast(null);
+    setToast(msg);
+  }
+
+  function goLockInFromToast() {
+    setRoastToast(null);
+    setTab("lockin");
+    setTimeout(() => document.getElementById("focus-timer")?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
   }
 
   function cardShareText(card: Card) {
@@ -377,7 +595,7 @@ export default function App() {
 
       {/* ---------- TABS ---------- */}
       <nav className="tabs" role="tablist">
-        {(["lockin", "cards", "stats"] as Tab[]).map((t) => (
+        {(["lockin", "cards", "roasts", "stats"] as Tab[]).map((t) => (
           <button
             key={t}
             role="tab"
@@ -385,7 +603,13 @@ export default function App() {
             className={`tab ${tab === t ? "active" : ""}`}
             onClick={() => setTab(t)}
           >
-            {t === "lockin" ? "🔒 Lock In" : t === "cards" ? `🃏 Cards${progress.cards.length ? ` (${progress.cards.length})` : ""}` : "📊 Stats"}
+            {t === "lockin"
+              ? "🔒 Lock In"
+              : t === "cards"
+                ? `🃏 Cards${progress.cards.length ? ` ${progress.cards.length}` : ""}`
+                : t === "roasts"
+                  ? "🔔 Roasts"
+                  : "📊 Stats"}
           </button>
         ))}
       </nav>
@@ -436,9 +660,10 @@ export default function App() {
                       <input
                         type="checkbox"
                         checked={!!checked[i]}
-                        onChange={() =>
-                          setChecked((prev) => prev.map((c, idx) => (idx === i ? !c : c)))
-                        }
+                        onChange={() => {
+                          setChecked((prev) => prev.map((c, idx) => (idx === i ? !c : c)));
+                          setLastActivityAt(Date.now());
+                        }}
                       />
                       <span className="step-num">{i + 1}</span>
                       <span className="step-text">{step}</span>
@@ -458,11 +683,11 @@ export default function App() {
                 {result.transcript_source ? ` + ${result.transcript_source}` : ""}
               </div>
 
-              <ShareRow text={resultShareText()} onToast={setToast} />
+              <ShareRow text={resultShareText()} onToast={showPlainToast} />
             </section>
           )}
 
-          <FocusTimer onDone={completeSession} />
+          <FocusTimer onDone={completeSession} onStateChange={handleTimerState} />
 
           {/* task composer */}
           <section className="composer-wrap">
@@ -583,6 +808,24 @@ export default function App() {
         </section>
       )}
 
+      {/* ---------- ROASTS / NOTIFICATIONS TAB ---------- */}
+      {tab === "roasts" && (
+        <RoastCenter
+          settings={reminderSettings}
+          onSettingsChange={setReminderSettings}
+          permission={permission}
+          onEnable={enableAlerts}
+          history={reminderHistory}
+          tier={tier}
+          character={character}
+          stateLabel={stateLabel}
+          activeTask={activeTask}
+          streak={progress.streak}
+          onDemo={sendDemo}
+          onResetHistory={resetReminderHistory}
+        />
+      )}
+
       {/* ---------- STATS TAB ---------- */}
       {tab === "stats" && (
         <section className="panel">
@@ -653,7 +896,7 @@ export default function App() {
                 <div className={`pack-rarity-text rar-${earnedCard.rarity.toLowerCase()}`}>
                   {earnedCard.rarity.toUpperCase()} PULL!
                 </div>
-                <ShareRow text={cardShareText(earnedCard)} onToast={setToast} />
+                <ShareRow text={cardShareText(earnedCard)} onToast={showPlainToast} />
                 <button
                   className="btn btn-neon"
                   onClick={() => {
@@ -667,6 +910,15 @@ export default function App() {
             )}
           </div>
         </div>
+      )}
+
+      {roastToast && (
+        <RoastToast
+          key={roastToast.id}
+          reminder={roastToast}
+          onClose={() => setRoastToast(null)}
+          onLockIn={goLockInFromToast}
+        />
       )}
 
       {toast && <div className="toast">{toast}</div>}

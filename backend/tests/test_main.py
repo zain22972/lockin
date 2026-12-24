@@ -139,3 +139,25 @@ def test_roast_voice_mock_returns_playable_wav():
 
 def test_roast_voice_rejects_empty():
     assert client.post("/roast-voice", json={"text": ""}).status_code == 422
+
+
+# ---------- CORS / deploy config ----------
+
+
+def test_cors_preflight_allows_local_dev():
+    r = client.options(
+        "/task",
+        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST"},
+    )
+    assert r.status_code == 200
+    assert r.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
+def test_cors_origins_env_parsing(monkeypatch):
+    from backend.main import cors_origins
+
+    monkeypatch.setenv("CORS_ORIGINS", "https://lockin.vercel.app/, https://www.lockin.app ,")
+    assert cors_origins() == ["https://lockin.vercel.app", "https://www.lockin.app"]
+
+    monkeypatch.delenv("CORS_ORIGINS")
+    assert "http://localhost:5173" in cors_origins()

@@ -47,6 +47,8 @@ export interface Progress {
   streak: number;
   sessions: number;
   cards: Card[];
+  /** Local YYYY-MM-DD of the last completed lock-in, used for streak-dying reminders. */
+  lastSessionDate?: string;
 }
 
 // Mirrors backend/bot.py — preview state before/without an API call
