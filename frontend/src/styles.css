@@ -1015,6 +1015,13 @@ body {
   box-shadow: 3px 3px 0 #000;
 }
 
+.lang-seg .seg {
+  min-width: 0;
+  font-size: 12px;
+  padding: 8px 4px;
+  white-space: nowrap;
+}
+
 .slider {
   -webkit-appearance: none;
   appearance: none;

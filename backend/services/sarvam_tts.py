@@ -13,9 +13,16 @@ import os
 import struct
 from typing import Any, Dict, Optional
 
+from backend.bot import normalize_language
+
 TIMEOUT_SECONDS = 30
 
 _client: Optional[Any] = None
+
+
+def bulbul_language_code(language: Optional[str]) -> str:
+    """Bulbul locale for the selected bot language: Hinglish/Hindi -> hi-IN, English -> en-IN."""
+    return "en-IN" if normalize_language(language) == "english" else "hi-IN"
 
 
 def _use_mock() -> bool:
@@ -56,7 +63,7 @@ def speak(text: str, language_code: str = "en-IN", speaker: Optional[str] = None
     Never raises: real API failure falls back to mock.
     """
     if _use_mock():
-        return {"audio_base64": _tiny_wav_b64(), "source": "mock"}
+        return {"audio_base64": _tiny_wav_b64(), "source": "mock", "language_code": language_code}
     try:
         kwargs: Dict[str, Any] = {
             "text": text,
@@ -69,9 +76,9 @@ def speak(text: str, language_code: str = "en-IN", speaker: Optional[str] = None
         audio = response.audios[0]
         if not audio:
             raise ValueError("empty audio")
-        return {"audio_base64": audio, "source": "bulbul:v4-flash"}
+        return {"audio_base64": audio, "source": "bulbul:v4-flash", "language_code": language_code}
     except Exception as exc:
         import logging
 
         logging.getLogger("lockin.sarvam").warning("Bulbul TTS failed: %s: %s", type(exc).__name__, str(exc)[:200])
-        return {"audio_base64": _tiny_wav_b64(), "source": "mock"}
+        return {"audio_base64": _tiny_wav_b64(), "source": "mock", "language_code": language_code}

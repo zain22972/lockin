@@ -6,6 +6,15 @@ import { RoastCenter } from "./components/RoastCenter";
 import { RoastToast, type ActiveRoastToast } from "./components/RoastToast";
 import { FocusTimer, type TimerStatus } from "./components/Timer";
 import {
+  DEFAULT_LANGUAGE,
+  LANGUAGES,
+  LANGUAGE_LABEL,
+  LANGUAGE_NAME,
+  defaultBubble,
+  normalizeLanguage,
+  type Language,
+} from "./lib/language";
+import {
   AUTO_RULES,
   autoGate,
   browserNotificationPermission,
@@ -43,12 +52,6 @@ function localDateKey(date: Date = new Date()): string {
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
-const DEFAULT_BUBBLE: Record<Tier, string> = {
-  bad: "Bro… we need to talk about your screen time. Name the task and lock in.",
-  mid: "Aesthetic planning again? Cute. Say the task and lock in for real.",
-  good: "Okay LOCKED IN. Streak's alive — drop the next task and keep cooking.",
-};
-
 function loadProgress(): Progress {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -94,6 +97,8 @@ function readInit() {
   const character: Character = urlChar === "female" ? "female" : "male";
   const tabParam = q.get("tab");
   const init = {
+    // Demo seed copy is English, so demo URLs show English selected; normal runs default to Hinglish.
+    language: (demo ? "english" : normalizeLanguage(q.get("language") ?? DEFAULT_LANGUAGE)) as Language,
     character,
     roastIntensity: 50,
     swearFilter: true,
@@ -210,6 +215,7 @@ export default function App() {
   const init = initRef.current;
 
   const [progress, setProgress] = useState<Progress>(loadProgress);
+  const [language, setLanguage] = useState<Language>(init.language);
   const [character, setCharacter] = useState<Character>(init.character);
   const [roastIntensity, setRoastIntensity] = useState(init.roastIntensity);
   const [swearFilter, setSwearFilter] = useState(init.swearFilter);
@@ -284,7 +290,8 @@ export default function App() {
   const score = useMemo(() => computeScore(done, delayed, streak), [done, delayed, streak]);
   const tier: Tier = result ? result.bot_tier : tierFromScore(score);
   const stateLabel = stateName(tier, character);
-  const bubbleText = result ? result.roast : DEFAULT_BUBBLE[tier];
+  const bubbleText = result ? result.roast : defaultBubble(language, tier);
+  const resultLanguage = result?.language ?? language;
   const intensityLabel = roastIntensity <= 33 ? "SOFT" : roastIntensity <= 66 ? "GEN Z" : "SAVAGE";
 
   // Latest reminder context for the background tick, without restarting its interval on every render.
@@ -418,6 +425,7 @@ export default function App() {
         tasks_done: done,
         tasks_delayed: delayed,
         streak,
+        language,
       });
       applyResult(res, task);
       setTaskInput("");
@@ -439,6 +447,7 @@ export default function App() {
         tasks_done: done,
         tasks_delayed: delayed,
         streak,
+        language,
       });
       applyResult(res, res.transcript || taskInput.trim() || "that task");
     } catch (e) {
@@ -484,7 +493,7 @@ export default function App() {
     setPlaying(true);
     setError(null);
     try {
-      const v = await roastVoice(result?.roast ?? bubbleText);
+      const v = await roastVoice(result?.roast ?? bubbleText, language);
       await playBase64Wav(v.audio_base64);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not play coach voice.");
@@ -680,7 +689,8 @@ export default function App() {
 
               <div className="source-line">
                 powered by <b>{result.source}</b>
-                {result.transcript_source ? ` + ${result.transcript_source}` : ""}
+                {result.transcript_source ? ` + ${result.transcript_source}` : ""} ·{" "}
+                {LANGUAGE_NAME[resultLanguage]}
               </div>
 
               <ShareRow text={resultShareText()} onToast={showPlainToast} />
@@ -723,6 +733,26 @@ export default function App() {
             <h2 className="section-title">TUNE YOUR BOT</h2>
 
             <div className="control-row">
+              <span className="control-label">
+                Language <b className="slider-val">{LANGUAGE_LABEL[language]}</b>
+              </span>
+              <div className="segmented lang-seg" role="group" aria-label="Language">
+                {LANGUAGES.map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    className={language === lang ? "seg active" : "seg"}
+                    onClick={() => setLanguage(lang)}
+                    aria-pressed={language === lang}
+                    aria-label={`Language: ${LANGUAGE_LABEL[lang]}`}
+                  >
+                    {LANGUAGE_LABEL[lang]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="control-row">
               <span className="control-label">Character</span>
               <div className="segmented">
                 <button className={character === "male" ? "seg active" : "seg"} onClick={() => setCharacter("male")}>
@@ -756,7 +786,8 @@ export default function App() {
 
             <div className="control-row toggle-row">
               <span className="control-label">
-                Swear filter <b>{swearFilter ? "ON (clean)" : "OFF (spicy, still no hate)"}</b>
+                Swear filter{" "}
+                <b>{swearFilter ? "ON (zero swears)" : "OFF (mild Gen Z swears OK, no slurs/hate)"}</b>
               </span>
               <button
                 className={`toggle ${swearFilter ? "on" : ""}`}

@@ -1,4 +1,4 @@
-import type { Character, RoastVoiceResponse, TaskRequest, TaskResponse } from "./types";
+import type { Character, Language, RoastVoiceResponse, TaskRequest, TaskResponse } from "./types";
 
 const API = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 const TIMEOUT_MS = 60000;
@@ -41,15 +41,17 @@ export function submitVoice(blob: Blob, params: Omit<TaskRequest, "task">): Prom
     tasks_done: String(params.tasks_done),
     tasks_delayed: String(params.tasks_delayed),
     streak: String(params.streak),
+    language: params.language,
   });
   return request<TaskResponse>(`/voice-task?${q.toString()}`, { method: "POST", body: form });
 }
 
-export function roastVoice(text: string, languageCode = "en-IN"): Promise<RoastVoiceResponse> {
+/** Bulbul locale is derived server-side from `language` (Hinglish/Hindi hi-IN, English en-IN). */
+export function roastVoice(text: string, language: Language = "hinglish"): Promise<RoastVoiceResponse> {
   return request<RoastVoiceResponse>("/roast-voice", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, language_code: languageCode }),
+    body: JSON.stringify({ text, language }),
   });
 }
 

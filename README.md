@@ -13,7 +13,7 @@ Name the task you've been delaying — by voice or text — → light Gen Z roas
 |---------|-------|----------|--------|------|
 | **Sarvam 105B** (Token Factory) | `sarvam-105b-conversations` | `/v1/chat/completions` | ✅ **Live** — bot-state-aware roast + plan JSON | `backend/services/sarvam_llm.py` |
 | **Saaras STT** | `saaras:v4` | `/speech-to-text` | ✅ **Live** — voice in, auto-detect Hinglish/Hindi/English | `backend/services/sarvam_stt.py` |
-| **Bulbul TTS** | `bulbul:v4-flash` | `/text-to-speech` | ✅ **Live** — coach voice out, base64 WAV | `backend/services/sarvam_tts.py` |
+| **Bulbul TTS** | `bulbul:v4-flash` | `/text-to-speech` | ✅ **Live** — coach voice out, base64 WAV (`hi-IN` for Hinglish/Hindi, `en-IN` for English) | `backend/services/sarvam_tts.py` |
 
 Verified live: Bulbul spoke *"No larping. Lock in. 25 minutes. Start now."* → Saaras transcribed it back word-perfect. Every adapter has mock fallback + 30s timeout and never raises.
 
@@ -33,8 +33,9 @@ coach text ──POST /roast-voice──> Bulbul bulbul:v4-flash ──> base64 
 | 30–69 | **Performative Bot** | **Performative Girlie** | Medium callout for fake-busy |
 | 0–29 | **Cooked Bot** | **Girlllll** | Strong roast |
 
-Controls: roast slider 0–100, swear filter (default ON, no profanity ever), character male/female.
-Everyday task agent classifies the task (draft/quiz/flashcards/list/summary/schedule) into a concrete `first_step_done`. No auto-send of anything — you approve external actions.
+Controls: **language** (English / Hinglish / हिंदी, default Hinglish), roast slider 0–100 (controls roast heat), swear filter (default ON = zero swears; OFF allows mild Gen Z / Hinglish swears like *damn, hell, crap, bakwaas* — slurs, hate and strong profanity are always banned), character male/female.
+Language rules: **Hinglish** = Hindi + English mix in Roman script only; **हिंदी** = Devanagari script; **English** = English. The roast/cheer, all 3 steps and `first_step_done` follow the selected language. **Saaras transcript is preserved exactly as spoken** (never translated/rewritten); Bulbul speaks Hinglish/Hindi with `hi-IN` and English with `en-IN`.
+Everyday task agent classifies the task (draft/quiz/flashcards/list/summary/schedule) into a concrete `first_step_done` in the selected language. No auto-send of anything — you approve external actions.
 
 ## Setup
 
@@ -79,8 +80,8 @@ curl -X POST http://127.0.0.1:8000/roast-voice -H "Content-Type: application/jso
 
 Mobile-first dark-neon Gen Z single page: **LOCK IN** header, hero mascot with speech-bubble roast/cheer, chat-style task composer + big mic button, tabs **🔒 Lock In · 🃏 Cards · 🔔 Roasts · 📊 Stats**.
 
-- Controls: character male/female toggle, roast slider 0–100 (`Soft · Gen Z · Savage`), swear filter (ON by default), Done / Delayed / Streak steppers.
-- Result: 3-step checklist, **FIRST STEP — DO THIS RIGHT NOW** box with task type, ▶ **Play roast voice** (Bulbul base64 WAV).
+- Controls: **language toggle** (Hinglish default · हिंदी · English), character male/female toggle, roast slider 0–100 (`Soft · Gen Z · Savage`), swear filter (ON default = zero swears; OFF = mild Gen Z swears allowed, no slurs/hate), Done / Delayed / Streak steppers.
+- Result: 3-step checklist, **FIRST STEP — DO THIS RIGHT NOW** box with task type, ▶ **Play roast voice** (Bulbul base64 WAV, locale follows language).
 - 25-min focus timer: start / pause / resume / reset → pausing triggers a performative warning → **DONE — CLAIM AURA** awards aura + streak and opens a session pack.
 - Cards: original LOCKY mascot evolves by state (same character identity — only expression, outfit, background, aura change):
 
@@ -91,7 +92,20 @@ Mobile-first dark-neon Gen Z single page: **LOCK IN** header, hero mascot with s
 | **Locked In Bot / Girl Boss** | Sharp suit, confident grin, gold-framed sunglasses | Gold/green rays + particles | High aura | Epic (Legendary on streak) |
 
 - Collection binder, pack-open reveal with glow by rarity, share buttons (Copy / WhatsApp / X / LinkedIn), copy with `@SarvamAI` + `@SarvamForDevs`.
-- Progress (aura, streak, sessions, cards) persists in `localStorage`. URL demo params: `?demo=cooked`, `?demo=performative`, `?demo=locked`, `?character=female`, `?seed=1`, `?tab=cards` or `?tab=roasts`.
+- Progress (aura, streak, sessions, cards) persists in `localStorage`. URL demo params: `?demo=cooked`, `?demo=performative`, `?demo=locked`, `?character=female`, `?language=hindi|english|hinglish`, `?seed=1`, `?tab=cards` or `?tab=roasts`.
+
+### 🌐 Language + swear filter
+
+| Toggle | Roast / cheer / steps / first step | Bulbul | Saaras transcript |
+|---|---|---|---|
+| **Hinglish** (default) | Hindi + English mix in Roman script only (no Devanagari) | `hi-IN` | preserved as spoken |
+| **हिंदी** | Hindi in Devanagari script (only acronyms like DBMS/SQL stay Latin) | `hi-IN` | preserved as spoken |
+| **English** | English | `en-IN` | preserved as spoken |
+
+- Swear filter **ON** = zero swears, not even mild ones. **OFF** = mild Gen Z swears + Hinglish slang allowed for flavour (`damn, hell, crap, bhai, yaar, bakwaas`); strong/explicit profanity, slurs, hate and targeted abuse remain forbidden. The roast slider still controls intensity; the filter always wins.
+- Backend validates the selected output language/script (mixed-script words like `बhai` trigger a retry, then mock fallback), so tests stay honest about `source`.
+- Real verified: Hinglish Cooked Bot (filter ON, clean Roman Hinglish), Hinglish Cooked (filter OFF, mild slang `bakwaas`), Hindi Girl Boss (Devanagari hype, only DBMS/SQL Latin), Bulbul `hi-IN` WAV for Hinglish + Hindi.
+- Prompt copy lives in `backend/services/sarvam_llm.py`; first-step translations in `backend/bot.py`; frontend labels in `frontend/src/lib/language.ts`.
 
 ### 🔔 Roast reminders — Zomato-style notifications (`Roasts` tab)
 
@@ -113,17 +127,17 @@ copy .env.example .env     # VITE_API_URL=http://127.0.0.1:8000 (default already
 npm run dev                # http://localhost:5173  (or 127.0.0.1 — both CORS-allowed)
 npm run build              # tsc --noEmit && vite build
 npm run preview            # serve production build on :5173
-npm test                   # node --test tests/notifications.test.mjs (19 tests)
+npm test                   # node --test tests/... (23 tests: 19 notifications + 4 language)
 ```
 
 ### Demo flow (backend + frontend)
 
 1. Start backend: `uvicorn backend.main:app --host 127.0.0.1 --port 8000`.
 2. Start frontend: `cd frontend && npm run dev` → open `http://localhost:5173`.
-3. Choose character + tap **Delayed** up to 3 → bot becomes **Cooked Bot / Girlllll** → type or 🎙 record *"study RAG embeddings, I keep scrolling"* → send.
-4. Real 105B returns roast + 3 steps + first step. Tap **▶ Play roast voice** to hear Bulbul.
+3. Language defaults to **Hinglish** (toggle English / हिंदी in **TUNE YOUR BOT**). Choose character + tap **Delayed** up to 3 → bot becomes **Cooked Bot / Girlllll** → type or 🎙 record *"Bro mujhe RAG embeddings padhna hai, main scroll kar raha hoon"* → send.
+4. Real 105B returns roast + 3 steps + first step in Hinglish. Tap **▶ Play roast voice** to hear Bulbul (`hi-IN`).
 5. Tap **▶ START** (25:00), try **⏸ PAUSE** to see the warning, then **✓ DONE — CLAIM AURA** → tap pack → **EPIC PULL!** → card added to binder.
-6. Raise **Done** + **Streak** (and character = Female) → **Girl Boss** gold/green state, pure hype, no roast.
+6. Tap **हिंदी**, switch character = Female, raise **Done** + **Streak** → **Girl Boss** gold/green state, pure Devanagari hype, no roast. Filter toggle flips ON (zero swears) / OFF (mild Gen Z swears OK).
 
 ### Screenshots (real 105B flows)
 
@@ -135,9 +149,9 @@ npm test                   # node --test tests/notifications.test.mjs (19 tests)
 |---|---|---|
 | ![mobile cooked](docs/screenshots/mobile-cooked.png) | ![pack](docs/screenshots/mobile-pack-opened.png) | ![binder](docs/screenshots/mobile-binder.png) |
 
-| Mobile — Roast reminders (quiet hours + toast) |
-|---|
-| ![roast toast](docs/screenshots/mobile-roast-toast.png) |
+| Mobile — Roast reminders (quiet hours + toast) | Mobile — Hinglish Cooked (real 105B) | Mobile — हिंदी Girl Boss (real 105B) |
+|---|---|---|
+| ![roast toast](docs/screenshots/mobile-roast-toast.png) | ![hinglish cooked](docs/screenshots/mobile-hinglish-cooked-real.png) | ![hindi girl boss](docs/screenshots/mobile-hindi-girlboss-real.png) |
 
 ## Deploy (live demo) — Render backend + Vercel frontend
 
@@ -201,9 +215,9 @@ See **[DEMO_SCRIPT.md](DEMO_SCRIPT.md)** — a 60-second recording script (voice
 ## Test
 
 ```bash
-python -m pytest backend/tests -v    # 15 tests, all mock mode — zero credits
+python -m pytest backend/tests -v    # 25 tests, all mock mode — zero credits (language, filter, CORS, flows)
 cd frontend && npm run build         # TypeScript check + Vite production build
-cd frontend && npm test              # 19 notification rule tests (tone, quiet hours, cap)
+cd frontend && npm test              # 23 tests (notifications 19 + language rules 4)
 ```
 
 ## Roadmap
@@ -213,6 +227,7 @@ cd frontend && npm test              # 19 notification rule tests (tone, quiet h
 - **M3 (Dec 28)** ✅ React UI, 25-min timer with pause warning, streaks, aura, localStorage
 - **Part 3 (Dec 28)** ✅ Mascot LOCKY state evolution, collectible cards + pack opening + binder + share, screenshots, README
 - **Part 4 (Dec 29–30)** ✅ Zomato-style roast reminders (opt-in, toast, 3/hr cap, quiet hours), deploy prep (Render + Vercel), 60-sec demo script, leaderboard Building update
+- **Language fix (Dec 30)** ✅ English / Hinglish / हिंदी toggle (default Hinglish), localized roast/cheer/steps/first step, Bulbul `hi-IN`/`en-IN`, preserved Saaras transcript, swear filter ON zero vs OFF mild Gen Z, real-verified Hinglish Cooked + Hindi Girl Boss
 - **Submit (Dec 30)** Final leaderboard submission: paste live link + demo video, add social posts, product feedback form
 
 ## Team

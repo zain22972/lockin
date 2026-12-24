@@ -15,8 +15,9 @@ load_dotenv()  # loads .env; never overrides real env vars
 
 from backend.services.sarvam_llm import roast_and_plan
 from backend.services.sarvam_stt import transcribe
-from backend.services.sarvam_tts import speak
+from backend.services.sarvam_tts import bulbul_language_code, speak
 
+Language = Literal["english", "hinglish", "hindi"]
 DEFAULT_CORS_ORIGINS = (
     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
 )
@@ -45,11 +46,12 @@ app.add_middleware(
 class TaskRequest(BaseModel):
     task: str = Field(min_length=1, max_length=500)
     roast_intensity: int = Field(default=50, ge=0, le=100)  # slider 0-100
-    swear_filter: bool = True  # default ON
+    swear_filter: bool = True  # default ON = zero swears
     character: Literal["male", "female"] = "male"
     tasks_done: int = Field(default=0, ge=0)
     tasks_delayed: int = Field(default=0, ge=0)
     streak: int = Field(default=0, ge=0)
+    language: Language = "hinglish"  # default Hinglish (Roman script)
 
 
 class TaskResponse(BaseModel):
@@ -61,6 +63,7 @@ class TaskResponse(BaseModel):
     bot_tier: str
     score: int
     source: str
+    language: str
 
 
 class VoiceTaskResponse(TaskResponse):
@@ -70,13 +73,15 @@ class VoiceTaskResponse(TaskResponse):
 
 class RoastVoiceRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2500)
-    language_code: str = "en-IN"
+    language: Language = "hinglish"
+    language_code: Optional[str] = None  # optional explicit Bulbul override
     speaker: Optional[str] = None
 
 
 class RoastVoiceResponse(BaseModel):
     audio_base64: str
     source: str
+    language_code: str
 
 
 # ---------- endpoints ----------
@@ -98,6 +103,7 @@ def create_task(payload: TaskRequest) -> dict:
         tasks_done=payload.tasks_done,
         tasks_delayed=payload.tasks_delayed,
         streak=payload.streak,
+        language=payload.language,
     )
 
 
@@ -110,8 +116,9 @@ def create_voice_task(
     tasks_done: int = Query(default=0, ge=0),
     tasks_delayed: int = Query(default=0, ge=0),
     streak: int = Query(default=0, ge=0),
+    language: Language = Query(default="hinglish"),
 ) -> dict:
-    """Voice in (Saaras STT) -> transcript -> roast + plan (Sarvam 105B)."""
+    """Voice in (Saaras STT, transcript preserved as spoken) -> roast + plan (Sarvam 105B)."""
     audio = file.file.read()
     stt = transcribe(audio, filename=file.filename or "audio.wav")
     result = roast_and_plan(
@@ -122,6 +129,7 @@ def create_voice_task(
         tasks_done=tasks_done,
         tasks_delayed=tasks_delayed,
         streak=streak,
+        language=language,
     )
     result["transcript"] = stt["transcript"]
     result["transcript_source"] = stt["source"]
@@ -130,5 +138,6 @@ def create_voice_task(
 
 @app.post("/roast-voice", response_model=RoastVoiceResponse)
 def roast_voice(payload: RoastVoiceRequest) -> dict:
-    """Coach text -> spoken audio, base64 WAV (Bulbul TTS)."""
-    return speak(text=payload.text, language_code=payload.language_code, speaker=payload.speaker)
+    """Coach text -> spoken audio, base64 WAV (Bulbul TTS). Hinglish/Hindi = hi-IN, English = en-IN."""
+    code = payload.language_code or bulbul_language_code(payload.language)
+    return speak(text=payload.text, language_code=code, speaker=payload.speaker)

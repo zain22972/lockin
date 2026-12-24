@@ -64,12 +64,17 @@ export function RoastCenter({
   onResetHistory,
 }: Props) {
   const [now, setNow] = useState(() => Date.now());
-  const [demoNote, setDemoNote] = useState<string | null>(null);
+  const [demoNote, setDemoNote] = useState<{ id: number; text: string } | null>(null);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 20000);
     return () => clearInterval(id);
   }, []);
+
+  // History/settings just changed -> refresh "now" immediately so cooldown/quiet status never lags the cap dots.
+  useEffect(() => {
+    setNow(Date.now());
+  }, [history, settings]);
 
   useEffect(() => {
     if (!demoNote) return;
@@ -278,7 +283,7 @@ export function RoastCenter({
           <button
             key={s.id}
             className={`scenario-btn tier-${tier}`}
-            onClick={() => setDemoNote(onDemo(s.id))}
+            onClick={() => setDemoNote({ id: Date.now(), text: onDemo(s.id) })}
             aria-label={`Send demo roast: ${s.label}`}
           >
             <span className="scenario-emoji" aria-hidden="true">
@@ -294,7 +299,7 @@ export function RoastCenter({
       </div>
       {demoNote && (
         <div className="demo-note" role="status">
-          {demoNote}
+          {demoNote.text}
         </div>
       )}
 

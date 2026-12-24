@@ -1,3 +1,6 @@
+import type { Language } from "./lib/language";
+
+export type { Language };
 export type Tier = "good" | "mid" | "bad";
 export type Character = "male" | "female";
 export type Rarity = "Common" | "Rare" | "Epic" | "Legendary";
@@ -11,6 +14,7 @@ export interface TaskResponse {
   bot_tier: Tier;
   score: number;
   source: string;
+  language?: Language;
   transcript?: string;
   transcript_source?: string;
 }
@@ -23,11 +27,13 @@ export interface TaskRequest {
   tasks_done: number;
   tasks_delayed: number;
   streak: number;
+  language: Language;
 }
 
 export interface RoastVoiceResponse {
   audio_base64: string;
   source: string;
+  language_code?: string;
 }
 
 export interface Card {

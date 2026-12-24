@@ -4,12 +4,22 @@ Score from done/delay/streak input. Bot name + tier drive roast tone:
   good  -> hype only, no roast
   mid   -> medium callout (performative productivity)
   bad   -> strong roast
+
+Language: english | hinglish (default, Roman script) | hindi (Devanagari).
 """
 
-from typing import Dict
+from typing import Dict, Optional
 
 MALE_STATES = {"good": "Locked In Bot", "mid": "Performative Bot", "bad": "Cooked Bot"}
 FEMALE_STATES = {"good": "Girl Boss", "mid": "Performative Girlie", "bad": "Girlllll"}
+
+LANGUAGES = ("english", "hinglish", "hindi")
+DEFAULT_LANGUAGE = "hinglish"
+
+
+def normalize_language(language: Optional[str]) -> str:
+    """Fallback to Hinglish for missing/unknown values."""
+    return language if language in LANGUAGES else DEFAULT_LANGUAGE
 
 
 def bot_score(tasks_done: int = 0, tasks_delayed: int = 0, streak: int = 0) -> int:
@@ -27,26 +37,76 @@ def bot_state(score: int, character: str = "male") -> Dict[str, object]:
 # Everyday task agent: classify task -> concrete first action (deterministic).
 # User approves any external send themselves — we never auto-send anything.
 TASK_TYPES = [
-    ("draft", ("essay", "write", "report", "draft", "email", "assignment", "paper", "resume"),
-     "Write a 5-sentence ugly first draft for it right now — no editing allowed"),
-    ("quiz", ("quiz", "test", "exam", "practice", "math", "physics", "chem", "solve", "pyq"),
-     "Do 5 practice questions on it right now, timer on"),
-    ("flashcards", ("memorize", "flashcard", "vocab", "definitions", "terms", "formula"),
-     "Make 5 flashcards for its key terms, then drill them once"),
-    ("list", ("list", "organize", "clean", "todo", "grocery", "errand", "laundry", "room"),
-     "Write a 5-item list for it, then do item 1 immediately"),
-    ("summary", ("read", "study", "chapter", "summar", "revise", "notes", "rag", "learn"),
-     "Cover one small section of it, then summarize it in 5 bullet notes"),
-    ("schedule", ("schedule", "calendar", "tomorrow", "week", "routine", "plan my day"),
-     "Block a 25-minute slot for it in your calendar right now"),
+    (
+        "draft",
+        ("essay", "write", "report", "draft", "email", "assignment", "paper", "resume", "असाइनमेंट", "निबंध", "लिख"),
+        {
+            "english": "Write a 5-sentence ugly first draft for it right now — no editing allowed",
+            "hinglish": "Abhi iska 5-line ugly first draft likh — editing allowed nahi hai",
+            "hindi": "अभी इसका 5 लाइन का कच्चा पहला ड्राफ़्ट लिखो — बिना एडिट किए",
+        },
+    ),
+    (
+        "quiz",
+        ("quiz", "test", "exam", "practice", "math", "physics", "chem", "solve", "pyq", "टेस्ट", "सवाल", "परीक्षा"),
+        {
+            "english": "Do 5 practice questions on it right now, timer on",
+            "hinglish": "Abhi is par 5 practice questions solve kar, timer on kar",
+            "hindi": "अभी इसके 5 प्रैक्टिस सवाल हल करो, टाइमर ऑन करो",
+        },
+    ),
+    (
+        "flashcards",
+        ("memorize", "flashcard", "vocab", "definitions", "terms", "formula", "याद", "फ्लैशकार्ड"),
+        {
+            "english": "Make 5 flashcards for its key terms, then drill them once",
+            "hinglish": "Iske 5 key terms ke flashcards bana, phir ek baar revise kar",
+            "hindi": "इसके 5 मुख्य शब्दों के फ़्लैशकार्ड बनाओ, फिर एक बार दोहराओ",
+        },
+    ),
+    (
+        "list",
+        ("list", "organize", "clean", "todo", "grocery", "errand", "laundry", "room", "लिस्ट", "साफ"),
+        {
+            "english": "Write a 5-item list for it, then do item 1 immediately",
+            "hinglish": "Iske 5 points ki list bana, phir point 1 turant kar",
+            "hindi": "इसकी 5 पॉइंट की लिस्ट बनाओ, फिर पॉइंट 1 तुरंत करो",
+        },
+    ),
+    (
+        "summary",
+        ("read", "study", "chapter", "summar", "revise", "notes", "rag", "learn", "पढ़", "नोट्स", "समरी", "अध्याय"),
+        {
+            "english": "Cover one small section of it, then summarize it in 5 bullet notes",
+            "hinglish": "Iska ek chhota section cover kar, phir 5 bullet notes mein summarize kar",
+            "hindi": "इसका एक छोटा सेक्शन पढ़ो, फिर 5 बुलेट नोट्स में समरी लिखो",
+        },
+    ),
+    (
+        "schedule",
+        ("schedule", "calendar", "tomorrow", "week", "routine", "plan my day", "प्लान", "कल", "कैलेंडर"),
+        {
+            "english": "Block a 25-minute slot for it in your calendar right now",
+            "hinglish": "Abhi calendar mein iske liye 25-minute ka slot block kar",
+            "hindi": "अभी कैलेंडर में इसके लिए 25 मिनट का स्लॉट ब्लॉक करो",
+        },
+    ),
 ]
-DEFAULT_FIRST_STEP = ("lockin", "Open it and work on it for 25 minutes — phone in another room")
+DEFAULT_FIRST_STEP = (
+    "lockin",
+    {
+        "english": "Open it and work on it for 25 minutes — phone in another room",
+        "hinglish": "Ise khol aur 25 minute kaam kar — phone doosre kamre mein",
+        "hindi": "इसे खोलो और 25 मिनट काम करो — फ़ोन दूसरे कमरे में रखो",
+    },
+)
 
 
-def first_step_done(task: str) -> Dict[str, str]:
-    """Classify the delayed task and return a concrete first action + its type."""
+def first_step_done(task: str, language: str = DEFAULT_LANGUAGE) -> Dict[str, str]:
+    """Classify the delayed task and return a concrete first action in the chosen language."""
+    lang = normalize_language(language)
     t = task.lower()
-    for task_type, keywords, action in TASK_TYPES:
+    for task_type, keywords, actions in TASK_TYPES:
         if any(k in t for k in keywords):
-            return {"type": task_type, "action": action}
-    return {"type": DEFAULT_FIRST_STEP[0], "action": DEFAULT_FIRST_STEP[1]}
+            return {"type": task_type, "action": actions[lang]}
+    return {"type": DEFAULT_FIRST_STEP[0], "action": DEFAULT_FIRST_STEP[1][lang]}

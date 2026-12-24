@@ -32,8 +32,8 @@ Social post: registered email + post link, X/LinkedIn/Instagram/Threads/YouTube/
 Dec 25 kickoff: check site/Discord exact rules, repo public, API key, FastAPI+LangGraph skeleton, first Sarvam call, commit, leaderboard Started update, post 1
 Dec 26: Saaras voice in, 105B task breakdown, task DB, commit
 Dec 27: agent tools quiz/draft/reminder, aura/streak, commit
-Dec 28: React UI, Bulbul voice out, timer, commit, Building update
-Dec 29: polish, README setup, demo video, feedback form, post 2, commit
+Dec 28: React UI, Bulbul voice out, timer, Zomato-style roast reminders (bottom toast, browser opt-in, cap + quiet hours), commit, Building update
+Dec 29: polish, roast reminder QA + screenshot, README setup, demo video, feedback form, post 2, commit
 Dec 30: submit early final, Shipped update, final post if counts
 
 ## Stack
@@ -126,12 +126,54 @@ UI visual evolution depends on user behaviour. Same character identity, only exp
 - Same character identity throughout — expression, outfit, background, aura evolve with state.
 - Card art uses the same evolution. Add to M4 polish (Dec 29-30) with cards/mascot LOCKY.
 
+## Roast notifications (Zomato-style) — shipped with Part 4
+
+Deterministic, client-side reminder engine in `frontend/src/lib/notifications.ts` — no LLM call, no Sarvam credits, no backend or push server. Look: Zomato order-status card — brand mark, bold italic title, body, tone chip, `LOCK IN NOW →` CTA, 8-second progress bar; plus optional native Browser Notification (icon `/notify-icon.svg`). Separate from the small share-confirmation `.toast`.
+
+**Tone mapping (by character state)**
+
+| State (male / female) | Tone | Behaviour | Example copy |
+|---|---|---|---|
+| Cooked Bot / Girlllll | **STRONG** | Roast, zero mercy | `Cooked Bot watching. RAG notes still closed? You've been "about to start" all day. Open it and lock in for 25. NOW.` |
+| Performative Bot / Performative Girlie | **MEDIUM** | Call out fake-busy, push one real step | `Performative Bot watching. Lots of planning, zero opening. RAG notes — still untouched. Give me one real step, not a prettier to-do list.` |
+| Locked In Bot / Girl Boss | **HYPE** | Praise/celebrate only, never roasts | `Locked In Bot watching. You've got aura to spare. Next up: RAG notes — 25 minutes and the streak gets even louder. Let's go!` |
+
+**Auto triggers (while the tab is open)**
+
+| Scenario | Rule | Dedupe key |
+|---|---|---|
+| Timer not started | 2 min after a task plan, timer never started | per plan |
+| Procrastinating | task active, timer not running, 10 min since last activity | per plan + activity |
+| Streak dying | local time ≥ 20:00, streak > 0, no session logged today | once per day |
+| Task delayed | each tap that increases the Delayed stepper | per tap |
+
+**Gates:** master auto toggle OFF → quiet hours → 10-min cooldown → 3-per-rolling-hour cap → send. Settings persist in `localStorage` `lockin_reminders_v1`; send history in `lockin_reminders_history_v1`. Auto sends record a timestamp and show countdown/quota dots; suppressed sends don't consume quota.
+
+**Quiet hours:** ON by default **22:00 → 07:00** local; overnight windows supported; start = end treated as off (warning shown); editable with time pickers and toggleable. Status line shows "paused until 07:00" when active.
+
+**Manual demos (Roasts tab):** 4 buttons (Procrastinating / Task delayed / Timer not started / Streak dying) always show the in-app toast, add a native notification if permission is granted, bypass quiet hours and don't use the cap. Opt-in button "Enable browser alerts" asks permission and turns auto ON; denied/unsupported browsers keep in-app toasts + auto reminders. Preview any tone with `?demo=cooked&tab=roasts`, `?demo=performative&tab=roasts`, `?demo=locked&tab=roasts` (add `&character=female` for Girlllll / Performative Girlie / Girl Boss). Demo states seed active task "RAG notes".
+
+**Limits:** only runs while the tab is open (closed-tab reminders need a later service-worker push setup); Notification API needs opt-in and HTTPS/localhost; copy is template-based, not LLM-generated, so zero credits; browser support/permission UI varies by browser and OS.
+
+**Tests:** `frontend/tests/notifications.test.mjs` — 19 Node tests: tone mapping, exact RAG example, strong/medium/hype by character, all scenario × tier × character copy complete, task-label cleanup, overnight/same-day/disabled/empty quiet hours, cooldown/cap/gate ordering, settings sanitization and storage fallbacks. `npm test` in `frontend/`.
+
 ## Part 4 — done (Dec 29-30): reminders + deploy prep + demo script
 
 - Zomato-style roast reminders in React: browser notification opt-in, bottom toast with LOCK IN NOW CTA, manual demos, auto triggers (delayed, timer not started 2 min, idle 10 min, streak dying 8 PM), frequency cap 3/hour + 10-min gap, quiet hours 22:00-07:00 (overnight, toggleable). Runs while tab open — no push server.
 - Deploy: Render backend (Python) + Vercel frontend (Vite). Env: `SARVAM_API_KEY`, `CORS_ORIGINS` (Vercel URL), optional `CORS_ORIGIN_REGEX` on Render; `VITE_API_URL` on Vercel. `frontend/vercel.json`. README has exact click steps + env cheat sheet.
 - `DEMO_SCRIPT.md`: 60-second recording script with timestamps, exact words, expected screen, backup plan.
-- Tests: pytest 15 (incl. CORS), frontend `npm test` 19 notification rule tests, `npm run build` passes.
+- Tests: pytest 25 (incl. CORS + language/filter), frontend `npm test` 23 (19 notification rules + 4 language), `npm run build` passes.
+
+## Language fix + swear filter (Dec 30) — done
+
+- **Toggle** in TUNE YOUR BOT: **Hinglish (default) · हिंदी · English**; URL `?language=hinglish|hindi|english`. UI bubble/defaults also localized (`frontend/src/lib/language.ts`).
+- **Output language** (`backend/bot.py` + `backend/services/sarvam_llm.py`): roast/cheer, all 3 steps and `first_step_done` in selected language — Hinglish = Hindi+English mix in Roman script only; हिंदी = Devanagari (only acronyms like DBMS/SQL stay Latin); English = English. 105B prompt states language + script and retains slider-controlled intensity. Script guard rejects Devanagari in Hinglish / mixed-script words like `बhai` / pure-Roman Hindi; retries once then mock fallback (honest `source`).
+- **Swear filter**: ON = zero swears, not even mild (`damn/hell/crap/gaalis`); OFF = mild Gen Z swears + Hinglish slang allowed (`damn, hell, crap, bhai, yaar, bakwaas`), strong/explicit profanity, slurs, hate and targeted abuse always banned. Mock pools mirror both modes. Slider still controls roast level; filter always wins.
+- **Bulbul**: `hi-IN` for Hinglish/Hindi, `en-IN` for English (`bulbul_language_code`, response includes `language_code`); explicit `language_code` override kept.
+- **Saaras**: transcript preserved verbatim (never translated/rewritten) and shown in `🎙 Heard:`; output plan follows selected language while transcript stays as spoken.
+- **Tests**: pytest 25 total (10 new: default Hinglish Roman, Hindi Devanagari Girl Boss, English, invalid language, first-step localization, prompt rules, script guard + mixed-script rejection, filter ON/OFF mock pools, Bulbul mapping, voice transcript preservation); frontend `npm test` 23 (4 new language tests).
+- **Real verified (105B + Bulbul)**: Hinglish Cooked filter ON → clean Roman Hinglish (0 = `Cooked Bot`, source `sarvam-105b-conversations`); Hinglish Cooked filter OFF slider 90 → mild slang `bakwaas`; Hindi Girl Boss → Devanagari hype + steps + first step (`only DBMS/SQL Latin`, mixed-script blocked); Bulbul `hi-IN` WAVs (398 KB / 586 KB, valid RIFF) for Hinglish + Hindi. Browser UI verified real flows on mobile 390px: default Hinglish active, Cooked Bot real response, toggle हिंदी + Girl Boss real response, filter toggle label, no overflow, 0 console errors. Screenshots: `docs/screenshots/mobile-hinglish-cooked-real.png`, `docs/screenshots/mobile-hindi-girlboss-real.png`.
+- Demo URL seeds (`?demo=...`) are English visual snapshots and select English; normal runs default to Hinglish.
 
 ## Leaderboard "Building" update — paste-ready (fill after deploy)
 
@@ -146,7 +188,7 @@ Progress: **Building** → change to **Shipped** after video + live link are in.
 - **Demo video:** `https://youtu.be/<unlisted-video-id>` (from DEMO_SCRIPT.md 60-sec recording)
 - **Sarvam products used (check):** Sarvam 105B (`sarvam-105b-conversations`), Saaras STT (`saaras:v4`), Bulbul TTS (`bulbul:v4-flash`) — all three live in public code (`backend/services/sarvam_llm.py`, `sarvam_stt.py`, `sarvam_tts.py`). Add Token Factory if the form lists it separately and it counts the 105B API usage.
 - **What is live (short description):**
-  "LOCK IN — Stop larping. Lock in. Gen Z voice task agent: speak or type the task you keep delaying (Hinglish/Hindi/English) → Saaras transcribes → Sarvam 105B roasts the larping and returns 3 concrete steps + a first action → Bulbul speaks the roast/cheer aloud → 25-min lock-in timer, aura/streak, state-evolving mascot LOCKY (Cooked / Performative / Locked In), collectible card packs + binder, and Zomato-style roast reminders (browser opt-in, toast, 3/hr cap, quiet hours). React + Vite frontend, FastAPI backend, mock fallback, 34 automated tests."
+  "LOCK IN — Stop larping. Lock in. Gen Z voice task agent: speak or type the task you keep delaying (Hinglish/Hindi/English) → Saaras transcribes → Sarvam 105B roasts the larping and returns 3 concrete steps + a first action → Bulbul speaks the roast/cheer aloud → 25-min lock-in timer, aura/streak, state-evolving mascot LOCKY (Cooked / Performative / Locked In), collectible card packs + binder, and Zomato-style roast reminders (browser opt-in, toast, 3/hr cap, quiet hours). React + Vite frontend, FastAPI backend, mock fallback, 48 automated tests."
 - **Social posts (add via Add a social post form):** post 1 link + post 2 link (tag @SarvamAI @SarvamForDevs) — after posting.
 - **Product feedback form:** submit once with registered email (10 pts).
 - Final submission details: check Discord before Dec 30; submit early.

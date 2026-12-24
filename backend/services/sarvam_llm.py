@@ -4,6 +4,7 @@ Product: Sarvam 105B (Token Factory)
 Model:   sarvam-105b-conversations (32K, reasoning off — fast roast/plan)
 Docs:    https://docs.sarvam.ai
 
+Language: english | hinglish (default, Roman script) | hindi (Devanagari).
 Mock mode: USE_MOCK_SARVAM=true (or missing SARVAM_API_KEY) = zero credits.
 Real calls have a 30s timeout and fall back to mock on any error.
 """
@@ -15,10 +16,12 @@ import random
 import re
 from typing import Any, Dict, List, Optional
 
-from backend.bot import bot_score, bot_state, first_step_done
+from backend.bot import bot_score, bot_state, first_step_done, normalize_language
 
 TIMEOUT_SECONDS = 30
 logger = logging.getLogger("lockin.sarvam")
+DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+MIXED_SCRIPT_WORD_RE = re.compile(r"(?:[\u0900-\u097F][A-Za-z]|[A-Za-z][\u0900-\u097F])")
 
 
 def _extract_json(content: str) -> Dict[str, Any]:
@@ -31,26 +34,131 @@ def _extract_json(content: str) -> Dict[str, Any]:
         raise ValueError(f"no JSON object in response: {text[:120]!r}")
     return json.loads(text[start : end + 1])
 
+
+# Mock copy is deterministic templates (no credits) and mirrors real prompt rules:
+# clean pools for swear_filter=True, mild-spice pools for swear_filter=False.
 MOCK_ROASTS = {
-    "bad": [
-        "Bro you've been 'about to start' for 3 hours. That's not planning, that's larping.",
-        "You opened the task, closed it, opened Instagram. Cooked behavior, honestly.",
-        "You've delayed this so long it's basically vintage. Still doable though.",
+    "english": {
+        "bad": [
+            "Bro you've been 'about to start' for 3 hours. That's not planning, that's larping.",
+            "You opened the task, closed it, opened Instagram. Cooked behavior, honestly.",
+            "You've delayed this so long it's basically vintage. Still doable though.",
+        ],
+        "mid": [
+            "Aesthetic planning is not productivity. Nice notes, zero action. Touch grass, then lock in.",
+            "You're doing busy-work around the task, not the task. I see you.",
+        ],
+    },
+    "hinglish": {
+        "bad": [
+            "Bro tu 3 ghante se 'bas ab start karta hoon' bol raha hai. Ye planning nahi, larping hai.",
+            "Task khola, band kiya, Instagram khol liya. Cooked behaviour hai bhai.",
+            "Itna delay kar diya ki task vintage ban gaya. Par abhi bhi ho jayega.",
+        ],
+        "mid": [
+            "Aesthetic planning productivity nahi hai. Notes sundar hain, action zero. Grass touch kar, phir lock in.",
+            "Task ke aas-paas busy-work kar raha hai, task khud nahi. Main dekh raha hoon.",
+        ],
+    },
+    "hindi": {
+        "bad": [
+            "भई तू तीन घंटे से 'बस अभी शुरू करता हूँ' बोल रहा है। ये प्लानिंग नहीं, लार्पिंग है।",
+            "टास्क खोला, बंद किया, इंस्टाग्राम खोल लिया। कुक्ड बिहेवियर है यार।",
+            "इतना डिले कर दिया कि टास्क विंटेज बन गया। लेकिन अभी भी हो जाएगा।",
+        ],
+        "mid": [
+            "एस्थेटिक प्लानिंग प्रोडक्टिविटी नहीं है। नोट्स सुंदर हैं, एक्शन ज़ीरो। घास छू, फिर लॉक इन कर।",
+            "टास्क के आसपास बिज़ी-वर्क कर रहा है, टास्क खुद नहीं। मैं देख रहा हूँ।",
+        ],
+    },
+}
+
+MOCK_ROASTS_OFF = {
+    "english": {
+        "bad": [
+            "Damn bro, you've been 'about to start' for 3 hours. That's not planning, that's larping.",
+            "Hell no — you opened the task, closed it, opened Instagram. Cooked behavior, honestly.",
+            "You've delayed this so long it's basically vintage. Crap excuse, still doable though.",
+        ],
+        "mid": [
+            "Aesthetic planning isn't productivity, damn right. Nice notes, zero action. Touch grass, then lock in.",
+            "You're doing busy-work around the task, not the task. Hell of a show — now lock in.",
+        ],
+    },
+    "hinglish": {
+        "bad": [
+            "Bhai damn, tu 3 ghante se 'bas ab start karta hoon' bol raha hai. Ye planning nahi, larping hai.",
+            "Task khola, band kiya, Instagram khol liya. Crap behaviour hai bhai, cooked.",
+            "Itna delay kar diya ki task vintage ban gaya. Hell yaar, abhi bhi ho jayega.",
+        ],
+        "mid": [
+            "Aesthetic planning productivity nahi hai, yaar. Notes sundar hain, action zero. Touch grass, phir lock in.",
+            "Task ke aas-paas busy-work kar raha hai, task khud nahi. Damn, main dekh raha hoon.",
+        ],
+    },
+    "hindi": {
+        "bad": [
+            "धत् भई, तू तीन घंटे से 'बस अभी शुरू करता हूँ' बोल रहा है। ये प्लानिंग नहीं, लार्पिंग है।",
+            "टास्क खोला, बंद किया, इंस्टाग्राम खोल लिया। क्या बकवास कुक्ड बिहेवियर है यार।",
+            "इतना डिले कर दिया कि टास्क विंटेज बन गया। अरे यार, अब भी हो जाएगा।",
+        ],
+        "mid": [
+            "एस्थेटिक प्लानिंग प्रोडक्टिविटी नहीं है यार। नोट्स सुंदर हैं, एक्शन ज़ीरो। घास छू, फिर लॉक इन कर।",
+            "टास्क के आसपास बिज़ी-वर्क, टास्क खुद नहीं। धत्, मैं देख रहा हूँ।",
+        ],
+    },
+}
+
+MOCK_HYPE = {
+    "english": [
+        "LET'S GO. Streak's alive and you're actually him. Keep cooking.",
+        "Certified locked in behavior. Aura through the roof. One more rep.",
     ],
-    "mid": [
-        "Aesthetic planning is not productivity. Nice notes, zero action. Touch grass, then lock in.",
-        "You're doing busy-work around the task, not the task. I see you.",
+    "hinglish": [
+        "LET'S GO bhai! Streak zinda hai aur tu sach mein locked in hai. Aise hi jamke reh.",
+        "Certified locked in behaviour. Aura aasman pe. Ek aur rep maar.",
+    ],
+    "hindi": [
+        "चलो शाबाश! स्ट्रीक ज़िंदा है और तू सच में लॉक्ड इन है। ऐसे ही जमे रह।",
+        "सर्टिफाइड लॉक्ड इन बिहेवियर। ऑरा आसमान पर। एक और रेप मार।",
     ],
 }
-MOCK_HYPE = [
-    "LET'S GO. Streak's alive and you're actually him. Keep cooking.",
-    "Certified locked in behavior. Aura through the roof. One more rep.",
-]
-MOCK_STEPS = [
-    "25-minute timer, phone in another room",
-    "Write 3 bullet notes on what you just covered",
-    "Do 1 tiny practice rep, then a 5-minute break",
-]
+
+MOCK_STEPS = {
+    "english": [
+        "25-minute timer, phone in another room",
+        "Write 3 bullet notes on what you just covered",
+        "Do 1 tiny practice rep, then a 5-minute break",
+    ],
+    "hinglish": [
+        "25-minute timer laga, phone doosre kamre mein rakh",
+        "Jo abhi cover kiya uske 3 bullet notes likh",
+        "1 chhota practice rep kar, phir 5-minute break le",
+    ],
+    "hindi": [
+        "25 मिनट का टाइमर लगाओ, फ़ोन दूसरे कमरे में रखो",
+        "अभी जो पढ़ा उसके 3 बुलेट नोट्स लिखो",
+        "1 छोटा प्रैक्टिस सवाल करो, फिर 5 मिनट का ब्रेक लो",
+    ],
+}
+
+LANGUAGE_RULES = {
+    "english": (
+        "OUTPUT LANGUAGE = ENGLISH: Write the roast/cheer and all 3 steps in English. "
+        "Use Latin script only, no Devanagari. "
+    ),
+    "hinglish": (
+        "OUTPUT LANGUAGE = HINGLISH: Write the roast/cheer and all 3 steps in natural Hinglish — "
+        "a Hindi + English code-mix in ROMAN script (Latin letters) only. NEVER use Devanagari characters. "
+        "Example: 'Bhai tu aaj bhi scroll kar raha hai? Phone door rakh aur 25 minute lock in kar.' "
+    ),
+    "hindi": (
+        "OUTPUT LANGUAGE = HINDI: Write the roast/cheer and all 3 steps in Hindi using Devanagari script "
+        "(देवनागरी) only. Never write Hindi words in Latin letters and never mix scripts inside a word "
+        "(write 'भई', never 'बhai'). Only technical acronyms like DBMS, RAG or SQL may stay in Latin. "
+        "Example: 'भई तू अभी भी स्क्रॉल कर रहा है? फ़ोन दूर रख और 25 मिनट लॉक इन कर।' "
+    ),
+}
 
 _client: Optional[Any] = None
 
@@ -76,18 +184,40 @@ def _intensity_word(roast_intensity: int) -> str:
         return "gentle teasing, keep it light"
     if roast_intensity <= 66:
         return "standard Gen Z banter"
-    return "savage roast, maximum heat (still clean)"
+    return "savage roast, maximum heat"
 
 
-def _build_system_prompt(roast_intensity: int, swear_filter: bool, state: Dict[str, object]) -> str:
+def _language_rule(language: str) -> str:
+    return LANGUAGE_RULES[normalize_language(language)]
+
+
+def _filter_rule(swear_filter: bool) -> str:
+    if swear_filter:
+        return (
+            "SWEAR FILTER ON — ZERO PROFANITY: absolutely no swear words or profanity at all, "
+            "not even mild ones like damn, hell, crap, or Hindi gaalis. No slurs, no hate, ever. "
+        )
+    return (
+        "SWEAR FILTER OFF — MILD GEN Z SWEARING ALLOWED: mild Gen Z swears and Hinglish slang are okay "
+        "for flavour (e.g. 'damn', 'hell', 'crap', 'bhai', 'yaar', 'bakwaas'), but strong/explicit "
+        "profanity, slurs, hate, harassment and targeted abuse are STILL strictly forbidden. "
+        "Keep it playful, never cruel. "
+    )
+
+
+def _build_system_prompt(
+    roast_intensity: int,
+    swear_filter: bool,
+    state: Dict[str, object],
+    language: str = "hinglish",
+) -> str:
     tier = state["tier"]
     name = state["state"]
-    filter_rule = (
-        "SWEAR FILTER ON: absolutely no profanity — not even mild words like damn, hell, or crap — "
-        "no slurs, ever. "
-        if swear_filter
-        else "SWEAR FILTER OFF: spicier Gen Z slang allowed, but STILL no profanity, "
-        "no slurs, no hate, no harassment, no targeted abuse. "
+    lang_rule = _language_rule(language)
+    filter_rule = _filter_rule(swear_filter)
+    slider_rule = (
+        f"Roast intensity slider is {roast_intensity}/100: {_intensity_word(roast_intensity)}. "
+        "The slider controls how hard you roast; the swear filter rule always wins. "
     )
     if tier == "good":
         return (
@@ -95,8 +225,10 @@ def _build_system_prompt(roast_intensity: int, swear_filter: bool, state: Dict[s
             f"You are {name}. The user is on fire (done tasks, streak). "
             "NEVER criticise, NEVER roast, NEVER mention delays or flaws. "
             "Only celebrate their wins and hype them up. "
+            f"{lang_rule}"
             f"{filter_rule}"
             "Also break their next task into 3 small concrete steps, each under 15 words. "
+            f"Every string value (cheer and all 3 steps) must be in {normalize_language(language)}. "
             'Reply with ONLY valid JSON: {"cheer": "praise under 2 sentences", '
             '"steps": ["...", "...", "..."]}'
         )
@@ -109,18 +241,37 @@ def _build_system_prompt(roast_intensity: int, swear_filter: bool, state: Dict[s
     return (
         "You are the LOCK IN app coach, a Gen Z productivity bot. "
         f"{tone} "
-        f"Roast intensity slider is {roast_intensity}/100: {_intensity_word(roast_intensity)}. "
+        f"{slider_rule}"
+        f"{lang_rule}"
         f"{filter_rule}"
         "Then break their delayed task into 3 small concrete steps, each under 15 words. "
         "Roast under 2 sentences. "
+        f"Every string value (roast and all 3 steps) must be in {normalize_language(language)}. "
         'Reply with ONLY valid JSON: {"roast": "...", "steps": ["...", "...", "..."]}'
     )
 
 
-def _mock_response(state: Dict[str, object]) -> Dict[str, Any]:
+def _matches_language(texts: List[str], language: str) -> bool:
+    """Guard the selected output language/script; mismatch triggers retry then mock fallback."""
+    joined = " ".join(texts)
+    has_latin = bool(re.search(r"[A-Za-z]", joined))
+    has_devanagari = bool(DEVANAGARI_RE.search(joined))
+    has_mixed_word = bool(MIXED_SCRIPT_WORD_RE.search(joined))
+    if language == "hindi":
+        return has_devanagari and not has_mixed_word
+    if language == "hinglish":
+        return has_latin and not has_devanagari and not has_mixed_word
+    return has_latin and not has_devanagari and not has_mixed_word
+
+
+def _mock_response(state: Dict[str, object], language: str = "hinglish", swear_filter: bool = True) -> Dict[str, Any]:
+    lang = normalize_language(language)
     tier = state["tier"]
-    roast = random.choice(MOCK_HYPE if tier == "good" else MOCK_ROASTS[tier])
-    return {"roast": roast, "steps": MOCK_STEPS[:], "source": "mock"}
+    if tier == "good":
+        pool = MOCK_HYPE[lang]
+    else:
+        pool = (MOCK_ROASTS if swear_filter else MOCK_ROASTS_OFF)[lang][tier]
+    return {"roast": random.choice(pool), "steps": MOCK_STEPS[lang][:], "source": "mock"}
 
 
 def roast_and_plan(
@@ -131,18 +282,20 @@ def roast_and_plan(
     tasks_done: int = 0,
     tasks_delayed: int = 0,
     streak: int = 0,
+    language: str = "hinglish",
 ) -> Dict[str, Any]:
     """Roast the delayed task, break it into 3 steps, add bot state + first action.
 
-    Returns roast, steps, first_step_done {type, action}, bot_state, score, source.
+    Returns roast, steps, first_step_done {type, action}, bot_state, score, language, source.
     Never raises: real API failure falls back to mock.
     """
+    lang = normalize_language(language)
     score = bot_score(tasks_done, tasks_delayed, streak)
     state = bot_state(score, character)
-    first = first_step_done(task)
+    first = first_step_done(task, lang)
 
     if _use_mock():
-        result = _mock_response(state)
+        result = _mock_response(state, lang, swear_filter)
     else:
         result = None
         text_key = "cheer" if state["tier"] == "good" else "roast"
@@ -150,8 +303,14 @@ def roast_and_plan(
             try:
                 response = _get_client().chat.completions(
                     messages=[
-                        {"role": "system", "content": _build_system_prompt(roast_intensity, swear_filter, state)},
-                        {"role": "user", "content": f"Delayed task: {task}"},
+                        {
+                            "role": "system",
+                            "content": _build_system_prompt(roast_intensity, swear_filter, state, lang),
+                        },
+                        {
+                            "role": "user",
+                            "content": f"Delayed task: {task}\nReply in {lang} as instructed.",
+                        },
                     ],
                     model="sarvam-105b-conversations",
                     max_tokens=500,
@@ -161,13 +320,15 @@ def roast_and_plan(
                 steps: List[str] = [str(s).strip() for s in data["steps"]][:3]
                 if not text or not steps:
                     raise ValueError("empty response text or steps")
+                if not _matches_language([text, *steps], lang):
+                    raise ValueError(f"output did not match requested language/script: {lang}")
                 result = {"roast": text, "steps": steps, "source": "sarvam-105b-conversations"}
                 break
             except Exception as exc:
                 logger.warning("Sarvam 105B attempt %d failed: %s: %s", attempt, type(exc).__name__, str(exc)[:200])
         if result is None:
             logger.warning("Sarvam 105B failed twice; returning mock fallback")
-            result = _mock_response(state)
+            result = _mock_response(state, lang, swear_filter)
 
     result.update(
         {
@@ -176,6 +337,7 @@ def roast_and_plan(
             "bot_state": state["state"],
             "bot_tier": state["tier"],
             "score": score,
+            "language": lang,
         }
     )
     return result
