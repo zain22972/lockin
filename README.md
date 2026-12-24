@@ -3,7 +3,7 @@
 **Stop larping. Lock in.**
 
 Gen Z voice task agent for the Sarvam Year-End Hackathon (Track: *Stop Procrastinating*).
-Name the task you've been delaying — by voice or text — → light Gen Z roast → 3 concrete steps → first action → 25-min lock-in timer (coming) → aura + streak.
+Name the task you've been delaying — by voice or text — → light Gen Z roast → 3 concrete steps → first action → 25-min lock-in timer → aura, streak & collectible cards.
 
 **Demo:** *"Bro I need study RAG, I keep scrolling"* → *"No larping. Lock in. 25 min. Step 1: embeddings quiz now."*
 
@@ -75,18 +75,68 @@ curl -X POST http://127.0.0.1:8000/roast-voice -H "Content-Type: application/jso
   -d "{\"text\": \"No larping. Lock in. 25 minutes.\"}"
 ```
 
+## Frontend (React + Vite + TS)
+
+Mobile-first dark-neon Gen Z single page: **LOCK IN** header, hero mascot with speech-bubble roast/cheer, chat-style task composer + big mic button, tabs **🔒 Lock In · 🃏 Cards · 📊 Stats**.
+
+- Controls: character male/female toggle, roast slider 0–100 (`Soft · Gen Z · Savage`), swear filter (ON by default), Done / Delayed / Streak steppers.
+- Result: 3-step checklist, **FIRST STEP — DO THIS RIGHT NOW** box with task type, ▶ **Play roast voice** (Bulbul base64 WAV).
+- 25-min focus timer: start / pause / resume / reset → pausing triggers a performative warning → **DONE — CLAIM AURA** awards aura + streak and opens a session pack.
+- Cards: original LOCKY mascot evolves by state (same character identity — only expression, outfit, background, aura change):
+
+| State | Look | Background | Aura | Card rarity |
+|-------|------|------------|------|-------------|
+| **Cooked Bot / Girlllll** | Messy burnt hoodie, tired face, headphones askew | Red/orange fire + smoke | Low aura | Common |
+| **Performative Bot / Performative Girlie** | Stylish jacket, sunglasses + headphones, coffee & planner props | Yellow/purple | Medium aura | Rare |
+| **Locked In Bot / Girl Boss** | Sharp suit, confident grin, gold-framed sunglasses | Gold/green rays + particles | High aura | Epic (Legendary on streak) |
+
+- Collection binder, pack-open reveal with glow by rarity, share buttons (Copy / WhatsApp / X / LinkedIn), copy with `@SarvamAI` + `@SarvamForDevs`.
+- Progress (aura, streak, sessions, cards) persists in `localStorage`. URL demo params: `?demo=cooked`, `?demo=performative`, `?demo=locked`, `?character=female`, `?seed=1`, `?tab=cards`.
+
+### Run frontend
+
+```bash
+cd frontend
+npm install
+copy .env.example .env     # VITE_API_URL=http://127.0.0.1:8000 (default already works)
+npm run dev                # http://localhost:5173  (or 127.0.0.1 — both CORS-allowed)
+npm run build              # tsc --noEmit && vite build
+npm run preview            # serve production build on :5173
+```
+
+### Demo flow (backend + frontend)
+
+1. Start backend: `uvicorn backend.main:app --host 127.0.0.1 --port 8000`.
+2. Start frontend: `cd frontend && npm run dev` → open `http://localhost:5173`.
+3. Choose character + tap **Delayed** up to 3 → bot becomes **Cooked Bot / Girlllll** → type or 🎙 record *"study RAG embeddings, I keep scrolling"* → send.
+4. Real 105B returns roast + 3 steps + first step. Tap **▶ Play roast voice** to hear Bulbul.
+5. Tap **▶ START** (25:00), try **⏸ PAUSE** to see the warning, then **✓ DONE — CLAIM AURA** → tap pack → **EPIC PULL!** → card added to binder.
+6. Raise **Done** + **Streak** (and character = Female) → **Girl Boss** gold/green state, pure hype, no roast.
+
+### Screenshots (real 105B flows)
+
+| Desktop — Cooked Bot (live 105B) | Mobile — Girl Boss female (live 105B) |
+|---|---|
+| ![desktop cooked](docs/screenshots/desktop-cooked-real.png) | ![mobile girl boss](docs/screenshots/mobile-girlboss-female-real.png) |
+
+| Mobile — Cooked | Pack opened | Binder (all rarities) |
+|---|---|---|
+| ![mobile cooked](docs/screenshots/mobile-cooked.png) | ![pack](docs/screenshots/mobile-pack-opened.png) | ![binder](docs/screenshots/mobile-binder.png) |
+
 ## Test
 
 ```bash
 python -m pytest backend/tests -v    # 13 tests, all mock mode — zero credits
+cd frontend && npm run build         # TypeScript check + Vite production build
 ```
 
 ## Roadmap
 
 - **M1 (Dec 25)** ✅ FastAPI skeleton, 105B roast/plan, mock mode, tests
 - **Part 2 (Dec 25)** ✅ Saaras voice in, Bulbul voice out, bot states, slider/filter/character, everyday task agent
-- **M3 (Dec 28)** React UI, 25-min timer, streaks
-- **M4 (Dec 29–30)** Cards, mascot LOCKY, state-based visual evolution (Cooked / Performative / Locked In looks, aura, backgrounds), demo video
+- **M3 (Dec 28)** ✅ React UI, 25-min timer with pause warning, streaks, aura, localStorage
+- **Part 3 (Dec 28)** ✅ Mascot LOCKY state evolution, collectible cards + pack opening + binder + share, screenshots, README
+- **M4 (Dec 29–30)** Demo video, optional polish (share card image, real mic test on phone)
 
 ## Team
 
