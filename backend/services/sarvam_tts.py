@@ -1,20 +1,74 @@
-"""Bulbul TTS adapter — coach voice out (M2, planned. NOT live yet).
+"""Bulbul TTS adapter — coach voice out (Part 2, live).
 
 Product: Bulbul Text-to-Speech
-Model:   bulbul:v4-flash
+Model:   bulbul:v4-flash (default speaker shubh_enhi_ads; 200+ personas)
 Docs:    https://docs.sarvam.ai
 
-STATUS: planned for M2/M3. This module does not call Bulbul yet —
-do not count it as product usage until `speak()` makes a real call.
+Mock mode: USE_MOCK_SARVAM=true (or missing key) returns a tiny silent WAV
+as base64. Real calls have a 30s timeout and fall back to mock on any error.
 """
 
-from typing import Dict, Any
+import base64
+import os
+import struct
+from typing import Any, Dict, Optional
+
+TIMEOUT_SECONDS = 30
+
+_client: Optional[Any] = None
 
 
-def speak(text: str, speaker: str = "anusha") -> Dict[str, Any]:
-    """Render coach roast/summary to audio via Bulbul bulbul:v4-flash.
+def _use_mock() -> bool:
+    return os.environ.get("USE_MOCK_SARVAM", "").lower() in ("1", "true", "yes") or not os.environ.get(
+        "SARVAM_API_KEY"
+    )
 
-    M2 TODO: call SarvamAI().text_to_speech.speak(...) per official
-    docs and return {"audio_base64": ...} / audio bytes.
+
+def _get_client() -> Any:
+    global _client
+    if _client is None:
+        from sarvamai import SarvamAI
+
+        _client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=TIMEOUT_SECONDS)
+    return _client
+
+
+def _tiny_wav_b64() -> str:
+    """0.1s silent 16kHz mono WAV — mock payload so clients can always play something."""
+    sample_rate = 16000
+    data = b"\x00\x00" * 1600
+    header = (
+        b"RIFF"
+        + struct.pack("<I", 36 + len(data))
+        + b"WAVE"
+        + b"fmt "
+        + struct.pack("<IHHIIHH", 16, 1, 1, sample_rate, sample_rate * 2, 2, 16)
+        + b"data"
+        + struct.pack("<I", len(data))
+    )
+    return base64.b64encode(header + data).decode()
+
+
+def speak(text: str, language_code: str = "en-IN", speaker: Optional[str] = None) -> Dict[str, Any]:
+    """Render coach text to speech via Bulbul bulbul:v4-flash.
+
+    Returns {"audio_base64": str, "source": "bulbul:v4-flash"|"mock"}.
+    Never raises: real API failure falls back to mock.
     """
-    raise NotImplementedError("Bulbul TTS lands in M2/M3. Not live yet.")
+    if _use_mock():
+        return {"audio_base64": _tiny_wav_b64(), "source": "mock"}
+    try:
+        kwargs: Dict[str, Any] = {
+            "text": text,
+            "language_code": language_code,
+            "model": "bulbul:v4-flash",
+        }
+        if speaker:
+            kwargs["speaker"] = speaker
+        response = _get_client().text_to_speech.convert(**kwargs)
+        audio = response.audios[0]
+        if not audio:
+            raise ValueError("empty audio")
+        return {"audio_base64": audio, "source": "bulbul:v4-flash"}
+    except Exception:
+        return {"audio_base64": _tiny_wav_b64(), "source": "mock"}

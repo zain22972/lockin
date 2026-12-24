@@ -1,14 +1,22 @@
-"""LOCK IN — FastAPI backend. M1: health + task roast/plan endpoint."""
+"""LOCK IN — FastAPI backend.
 
-from typing import List
+Part 2: voice in (Saaras), voice roast out (Bulbul), bot behaviour system.
+"""
 
-from fastapi import FastAPI
+from typing import List, Literal, Optional
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from backend.services.sarvam_llm import DEFAULT_ROAST_LEVEL, roast_and_plan
+load_dotenv()  # loads .env; never overrides real env vars
 
-app = FastAPI(title="LOCK IN", version="0.1.0")
+from backend.services.sarvam_llm import roast_and_plan
+from backend.services.sarvam_stt import transcribe
+from backend.services.sarvam_tts import speak
+
+app = FastAPI(title="LOCK IN", version="0.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -18,23 +26,96 @@ app.add_middleware(
 )
 
 
-class TaskIn(BaseModel):
+# ---------- schemas ----------
+
+
+class TaskRequest(BaseModel):
     task: str = Field(min_length=1, max_length=500)
-    roast_level: str = DEFAULT_ROAST_LEVEL
+    roast_intensity: int = Field(default=50, ge=0, le=100)  # slider 0-100
+    swear_filter: bool = True  # default ON
+    character: Literal["male", "female"] = "male"
+    tasks_done: int = Field(default=0, ge=0)
+    tasks_delayed: int = Field(default=0, ge=0)
+    streak: int = Field(default=0, ge=0)
 
 
-class TaskOut(BaseModel):
+class TaskResponse(BaseModel):
     roast: str
     steps: List[str]
+    first_step_done: str
+    task_type: str
+    bot_state: str
+    bot_tier: str
+    score: int
     source: str
+
+
+class VoiceTaskResponse(TaskResponse):
+    transcript: str
+    transcript_source: str
+
+
+class RoastVoiceRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2500)
+    language_code: str = "en-IN"
+    speaker: Optional[str] = None
+
+
+class RoastVoiceResponse(BaseModel):
+    audio_base64: str
+    source: str
+
+
+# ---------- endpoints ----------
 
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "app": "lock-in", "milestone": "M1"}
+    return {"status": "ok", "app": "lock-in", "milestone": "part2"}
 
 
-@app.post("/task", response_model=TaskOut)
-def create_task(payload: TaskIn) -> dict:
-    """Delayed task in -> Gen Z roast + 3 lock-in steps out (Sarvam 105B)."""
-    return roast_and_plan(payload.task, payload.roast_level)
+@app.post("/task", response_model=TaskResponse)
+def create_task(payload: TaskRequest) -> dict:
+    """Delayed task in -> bot-state-aware roast + 3 steps + first action (Sarvam 105B)."""
+    return roast_and_plan(
+        task=payload.task,
+        roast_intensity=payload.roast_intensity,
+        swear_filter=payload.swear_filter,
+        character=payload.character,
+        tasks_done=payload.tasks_done,
+        tasks_delayed=payload.tasks_delayed,
+        streak=payload.streak,
+    )
+
+
+@app.post("/voice-task", response_model=VoiceTaskResponse)
+def create_voice_task(
+    file: UploadFile = File(...),
+    roast_intensity: int = Query(default=50, ge=0, le=100),
+    swear_filter: bool = Query(default=True),
+    character: Literal["male", "female"] = Query(default="male"),
+    tasks_done: int = Query(default=0, ge=0),
+    tasks_delayed: int = Query(default=0, ge=0),
+    streak: int = Query(default=0, ge=0),
+) -> dict:
+    """Voice in (Saaras STT) -> transcript -> roast + plan (Sarvam 105B)."""
+    audio = file.file.read()
+    stt = transcribe(audio, filename=file.filename or "audio.wav")
+    result = roast_and_plan(
+        task=stt["transcript"],
+        roast_intensity=roast_intensity,
+        swear_filter=swear_filter,
+        character=character,
+        tasks_done=tasks_done,
+        tasks_delayed=tasks_delayed,
+        streak=streak,
+    )
+    result["transcript"] = stt["transcript"]
+    result["transcript_source"] = stt["source"]
+    return result
+
+
+@app.post("/roast-voice", response_model=RoastVoiceResponse)
+def roast_voice(payload: RoastVoiceRequest) -> dict:
+    """Coach text -> spoken audio, base64 WAV (Bulbul TTS)."""
+    return speak(text=payload.text, language_code=payload.language_code, speaker=payload.speaker)

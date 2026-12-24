@@ -3,4 +3,6 @@ uvicorn
 sarvamai
 pydantic
 httpx
+python-dotenv
+python-multipart
 pytest

@@ -4,49 +4,41 @@ Product: Sarvam 105B (Token Factory)
 Model:   sarvam-105b-conversations (32K, reasoning off — fast roast/plan)
 Docs:    https://docs.sarvam.ai
 
-Mock mode: set USE_MOCK_SARVAM=true (or omit SARVAM_API_KEY) to run
-without spending credits. Real calls fall back to mock on error.
+Mock mode: USE_MOCK_SARVAM=true (or missing SARVAM_API_KEY) = zero credits.
+Real calls have a 30s timeout and fall back to mock on any error.
 """
 
 import json
 import os
 import random
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-DEFAULT_ROAST_LEVEL = "genz"  # clean filter ON
+from backend.bot import bot_score, bot_state, first_step_done
 
-ROAST_SYSTEM_PROMPT = (
-    "You are LOCK IN Bot, a Gen Z productivity coach for the LOCK IN app. "
-    "The user names a task they have been delaying. Roast them lightly, "
-    "then break the task into 3 small concrete steps. "
-    "CLEAN FILTER ON: no profanity, no slurs, no hate, no harassment. "
-    "Gen Z slang allowed (larping, cooked, touch grass, lock in). "
-    "Keep roast under 2 sentences, steps under 15 words each. "
-    "Reply with ONLY valid JSON: "
-    '{"roast": "...", "steps": ["...", "...", "..."]}'
-)
+TIMEOUT_SECONDS = 30
 
-MOCK_ROASTS = [
-    "Bro you've been 'about to start' for 3 hours. That's not planning, that's larping.",
-    "You opened the syllabus, closed it, opened Instagram. Cooked behavior, honestly.",
-    "The task isn't hard. Your scroll finger is just undefeated. Lock in.",
-    "Talking about the task is not doing the task. Stop the TED talk and start.",
-    "You've delayed this so long it's basically vintage. Still doable though.",
+MOCK_ROASTS = {
+    "bad": [
+        "Bro you've been 'about to start' for 3 hours. That's not planning, that's larping.",
+        "You opened the task, closed it, opened Instagram. Cooked behavior, honestly.",
+        "You've delayed this so long it's basically vintage. Still doable though.",
+    ],
+    "mid": [
+        "Aesthetic planning is not productivity. Nice notes, zero action. Touch grass, then lock in.",
+        "You're doing busy-work around the task, not the task. I see you.",
+    ],
+}
+MOCK_HYPE = [
+    "LET'S GO. Streak's alive and you're actually him. Keep cooking.",
+    "Certified locked in behavior. Aura through the roof. One more rep.",
+]
+MOCK_STEPS = [
+    "25-minute timer, phone in another room",
+    "Write 3 bullet notes on what you just covered",
+    "Do 1 tiny practice rep, then a 5-minute break",
 ]
 
-
-def _mock_response(task: str) -> Dict[str, Any]:
-    """Deterministic-ish mock so tests and demo work with zero credits."""
-    first = task.strip().split()[0] if task.strip() else "the thing"
-    return {
-        "roast": random.choice(MOCK_ROASTS),
-        "steps": [
-            f"Open {first} material, 25 min timer, phone in another room",
-            "Write 3 bullet notes on what you just covered",
-            "Do 1 tiny practice question, then take a 5 min break",
-        ],
-        "source": "mock",
-    }
+_client: Optional[Any] = None
 
 
 def _use_mock() -> bool:
@@ -55,33 +47,105 @@ def _use_mock() -> bool:
     )
 
 
-def roast_and_plan(task: str, roast_level: str = DEFAULT_ROAST_LEVEL) -> Dict[str, Any]:
-    """Roast the delayed task and break it into 3 steps.
-
-    Returns {"roast": str, "steps": List[str], "source": "sarvam-105b-conversations"|"mock"}
-    Never raises: real API failure falls back to mock.
-    """
-    if _use_mock():
-        return _mock_response(task)
-
-    try:
+def _get_client() -> Any:
+    """Lazy singleton with explicit timeout (AGENTS.md: timeout on every Sarvam call)."""
+    global _client
+    if _client is None:
         from sarvamai import SarvamAI
 
-        client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"])
-        response = client.chat.completions(
-            messages=[
-                {"role": "system", "content": ROAST_SYSTEM_PROMPT},
-                {"role": "user", "content": f"Delayed task: {task}"},
-            ],
-            model="sarvam-105b-conversations",
-            max_tokens=300,
-        )
-        content = response.choices[0].message.content
-        data = json.loads(content)
-        roast = str(data["roast"]).strip()
-        steps: List[str] = [str(s).strip() for s in data["steps"]][:3]
-        if not roast or not steps:
-            raise ValueError("empty roast or steps")
-        return {"roast": roast, "steps": steps, "source": "sarvam-105b-conversations"}
-    except Exception:
-        return _mock_response(task)
+        _client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=TIMEOUT_SECONDS)
+    return _client
+
+
+def _intensity_word(roast_intensity: int) -> str:
+    if roast_intensity <= 33:
+        return "gentle teasing, keep it light"
+    if roast_intensity <= 66:
+        return "standard Gen Z banter"
+    return "savage roast, maximum heat (still clean)"
+
+
+def _build_system_prompt(roast_intensity: int, swear_filter: bool, state: Dict[str, object]) -> str:
+    tier = state["tier"]
+    name = state["state"]
+    filter_rule = (
+        "SWEAR FILTER ON: absolutely no profanity — not even mild words like damn, hell, or crap — "
+        "no slurs, ever. "
+        if swear_filter
+        else "SWEAR FILTER OFF: spicier Gen Z slang allowed, but STILL no profanity, "
+        "no slurs, no hate, no harassment, no targeted abuse. "
+    )
+    tone = {
+        "good": f"You are {name}. The user is on fire (done tasks, streak). Do NOT roast. "
+        "Only hype them up, celebrate, and push one more win.",
+        "mid": f"You are {name}. The user is performative — keeps up appearances but isn't fully locked in. "
+        "Medium callout: name the fake-busy behavior, then push ONE real step.",
+        "bad": f"You are {name}. The user has been delaying and breaking promises. "
+        "Roast them hard — call out the larping directly — then push ONE real step.",
+    }[tier]
+    return (
+        "You are the LOCK IN app coach, a Gen Z productivity bot. "
+        f"{tone} "
+        f"Roast intensity slider is {roast_intensity}/100: {_intensity_word(roast_intensity)}. "
+        f"{filter_rule}"
+        "Then break their delayed task into 3 small concrete steps, each under 15 words. "
+        "Roast under 2 sentences. "
+        'Reply with ONLY valid JSON: {"roast": "...", "steps": ["...", "...", "..."]}'
+    )
+
+
+def _mock_response(state: Dict[str, object]) -> Dict[str, Any]:
+    tier = state["tier"]
+    roast = random.choice(MOCK_HYPE if tier == "good" else MOCK_ROASTS[tier])
+    return {"roast": roast, "steps": MOCK_STEPS[:], "source": "mock"}
+
+
+def roast_and_plan(
+    task: str,
+    roast_intensity: int = 50,
+    swear_filter: bool = True,
+    character: str = "male",
+    tasks_done: int = 0,
+    tasks_delayed: int = 0,
+    streak: int = 0,
+) -> Dict[str, Any]:
+    """Roast the delayed task, break it into 3 steps, add bot state + first action.
+
+    Returns roast, steps, first_step_done {type, action}, bot_state, score, source.
+    Never raises: real API failure falls back to mock.
+    """
+    score = bot_score(tasks_done, tasks_delayed, streak)
+    state = bot_state(score, character)
+    first = first_step_done(task)
+
+    if _use_mock():
+        result = _mock_response(state)
+    else:
+        try:
+            response = _get_client().chat.completions(
+                messages=[
+                    {"role": "system", "content": _build_system_prompt(roast_intensity, swear_filter, state)},
+                    {"role": "user", "content": f"Delayed task: {task}"},
+                ],
+                model="sarvam-105b-conversations",
+                max_tokens=300,
+            )
+            data = json.loads(response.choices[0].message.content)
+            roast = str(data["roast"]).strip()
+            steps: List[str] = [str(s).strip() for s in data["steps"]][:3]
+            if not roast or not steps:
+                raise ValueError("empty roast or steps")
+            result = {"roast": roast, "steps": steps, "source": "sarvam-105b-conversations"}
+        except Exception:
+            result = _mock_response(state)
+
+    result.update(
+        {
+            "first_step_done": first["action"],
+            "task_type": first["type"],
+            "bot_state": state["state"],
+            "bot_tier": state["tier"],
+            "score": score,
+        }
+    )
+    return result
