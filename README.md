@@ -86,7 +86,7 @@ python -m pytest backend/tests -v    # 13 tests, all mock mode — zero credits
 - **M1 (Dec 25)** ✅ FastAPI skeleton, 105B roast/plan, mock mode, tests
 - **Part 2 (Dec 25)** ✅ Saaras voice in, Bulbul voice out, bot states, slider/filter/character, everyday task agent
 - **M3 (Dec 28)** React UI, 25-min timer, streaks
-- **M4 (Dec 29–30)** Cards, mascot LOCKY, demo video
+- **M4 (Dec 29–30)** Cards, mascot LOCKY, state-based visual evolution (Cooked / Performative / Locked In looks, aura, backgrounds), demo video
 
 ## Team
 

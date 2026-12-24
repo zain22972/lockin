@@ -113,3 +113,15 @@ Male/default states: Locked In Bot, Performative Bot, Cooked Bot.
 - State roast rule: Cooked/Girlllll bad roast strong, Performative medium callout, Locked In/Girl Boss no roast only hype praise.
 - Pokemon style cards: character card art, HP/aura, type, rarity, attacks/moves Lock In Roast Focus, evolution state Cooked->Performative->Locked In, collection binder share. Original art not Pokemon IP copy.
 - Shareability: share card image/link, roast clip, streak/aura result, evolution card, challenge friend lock in battle, WhatsApp/X/LinkedIn/Instagram share, public profile collection, tag Sarvam posts hackathon points. Privacy opt in, no voice share default.
+
+## Visual evolution — UI + card art (for later, M4)
+UI visual evolution depends on user behaviour. Same character identity, only expression, outfit, background and aura change per state. Card art uses the same evolution.
+
+| State | Character look | Background | Aura |
+|-------|---------------|------------|------|
+| **Cooked Bot / Girlllll** (bad) | Messy burnt hoodie, tired face | Red/orange fire, smoke | Low aura |
+| **Performative Bot / Performative Girlie** (in-between) | Stylish outfit, sunglasses + headphones, fake-busy props (coffee, planner) | Yellow/purple | Medium aura |
+| **Locked In Bot / Girl Boss** (best) | Sharp suit, sunglasses, confident pose | Premium | Gold/green glow + particles, high aura |
+
+- Same character identity throughout — expression, outfit, background, aura evolve with state.
+- Card art uses the same evolution. Add to M4 polish (Dec 29-30) with cards/mascot LOCKY.
