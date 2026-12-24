@@ -5,7 +5,8 @@ Score from done/delay/streak input. Bot name + tier drive roast tone:
   mid   -> medium callout (performative productivity)
   bad   -> strong roast
 
-Language: english | hinglish (default, Roman script) | hindi (Devanagari).
+Language: hyderabadi (default, Roman Hyderabadi slang) | hinglish (Roman mix)
+          | hindi (Devanagari) | english.
 """
 
 from typing import Dict, Optional
@@ -13,12 +14,12 @@ from typing import Dict, Optional
 MALE_STATES = {"good": "Locked In Bot", "mid": "Performative Bot", "bad": "Cooked Bot"}
 FEMALE_STATES = {"good": "Girl Boss", "mid": "Performative Girlie", "bad": "Girlllll"}
 
-LANGUAGES = ("english", "hinglish", "hindi")
-DEFAULT_LANGUAGE = "hinglish"
+LANGUAGES = ("hyderabadi", "hinglish", "hindi", "english")
+DEFAULT_LANGUAGE = "hyderabadi"
 
 
 def normalize_language(language: Optional[str]) -> str:
-    """Fallback to Hinglish for missing/unknown values."""
+    """Fallback to Hyderabadi for missing/unknown values."""
     return language if language in LANGUAGES else DEFAULT_LANGUAGE
 
 
@@ -43,6 +44,7 @@ TASK_TYPES = [
         {
             "english": "Write a 5-sentence ugly first draft for it right now — no editing allowed",
             "hinglish": "Abhi iska 5-line ugly first draft likh — editing allowed nahi hai",
+            "hyderabadi": "Isko abhi 5 line ka kachcha draft likh — editing baigan, jaldi start kar",
             "hindi": "अभी इसका 5 लाइन का कच्चा पहला ड्राफ़्ट लिखो — बिना एडिट किए",
         },
     ),
@@ -52,6 +54,7 @@ TASK_TYPES = [
         {
             "english": "Do 5 practice questions on it right now, timer on",
             "hinglish": "Abhi is par 5 practice questions solve kar, timer on kar",
+            "hyderabadi": "Ispe abhi 5 practice sawal solve kar, timer on kar — kaiku wait kar raha hai?",
             "hindi": "अभी इसके 5 प्रैक्टिस सवाल हल करो, टाइमर ऑन करो",
         },
     ),
@@ -61,6 +64,7 @@ TASK_TYPES = [
         {
             "english": "Make 5 flashcards for its key terms, then drill them once",
             "hinglish": "Iske 5 key terms ke flashcards bana, phir ek baar revise kar",
+            "hyderabadi": "Iski 5 main terms ke flashcards bana, phir ek baar revise kar — hau, easy hai",
             "hindi": "इसके 5 मुख्य शब्दों के फ़्लैशकार्ड बनाओ, फिर एक बार दोहराओ",
         },
     ),
@@ -70,6 +74,7 @@ TASK_TYPES = [
         {
             "english": "Write a 5-item list for it, then do item 1 immediately",
             "hinglish": "Iske 5 points ki list bana, phir point 1 turant kar",
+            "hyderabadi": "Iski 5 points ki list bana, phir point 1 turant kar — light mat le, shuru ho ja",
             "hindi": "इसकी 5 पॉइंट की लिस्ट बनाओ, फिर पॉइंट 1 तुरंत करो",
         },
     ),
@@ -79,6 +84,7 @@ TASK_TYPES = [
         {
             "english": "Cover one small section of it, then summarize it in 5 bullet notes",
             "hinglish": "Iska ek chhota section cover kar, phir 5 bullet notes mein summarize kar",
+            "hyderabadi": "Iska ek chhota section cover kar, phir 5 bullet notes mein summary likh — bas itna hi",
             "hindi": "इसका एक छोटा सेक्शन पढ़ो, फिर 5 बुलेट नोट्स में समरी लिखो",
         },
     ),
@@ -88,6 +94,7 @@ TASK_TYPES = [
         {
             "english": "Block a 25-minute slot for it in your calendar right now",
             "hinglish": "Abhi calendar mein iske liye 25-minute ka slot block kar",
+            "hyderabadi": "Abhi calendar mein iske liye 25 minute ka slot block kar — kal pe nakko chhod",
             "hindi": "अभी कैलेंडर में इसके लिए 25 मिनट का स्लॉट ब्लॉक करो",
         },
     ),
@@ -97,6 +104,7 @@ DEFAULT_FIRST_STEP = (
     {
         "english": "Open it and work on it for 25 minutes — phone in another room",
         "hinglish": "Ise khol aur 25 minute kaam kar — phone doosre kamre mein",
+        "hyderabadi": "Ise khol aur 25 minute kaam kar — phone doosre kamre mein rakh, nakko idhar udhar dekh",
         "hindi": "इसे खोलो और 25 मिनट काम करो — फ़ोन दूसरे कमरे में रखो",
     },
 )

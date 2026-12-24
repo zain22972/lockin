@@ -14,26 +14,30 @@ import {
 
 const DEVANAGARI = /[\u0900-\u097F]/;
 
-test("default language is Hinglish; unknown URL values fall back to Hinglish", () => {
-  assert.equal(DEFAULT_LANGUAGE, "hinglish");
-  assert.equal(normalizeLanguage(null), "hinglish");
-  assert.equal(normalizeLanguage(""), "hinglish");
-  assert.equal(normalizeLanguage("french"), "hinglish");
+test("default language is Hyderabadi; unknown URL values fall back to Hyderabadi", () => {
+  assert.equal(DEFAULT_LANGUAGE, "hyderabadi");
+  assert.equal(normalizeLanguage(null), "hyderabadi");
+  assert.equal(normalizeLanguage(""), "hyderabadi");
+  assert.equal(normalizeLanguage("french"), "hyderabadi");
   assert.equal(normalizeLanguage("english"), "english");
   assert.equal(normalizeLanguage("hindi"), "hindi");
   assert.equal(normalizeLanguage("hinglish"), "hinglish");
-  assert.deepEqual(LANGUAGES, ["hinglish", "hindi", "english"]);
+  assert.equal(normalizeLanguage("hyderabadi"), "hyderabadi");
+  assert.deepEqual(LANGUAGES, ["hyderabadi", "hinglish", "hindi", "english"]);
 });
 
-test("labels: English / Hinglish / हिंदी and script names", () => {
-  assert.equal(LANGUAGE_LABEL.english, "English");
+test("labels: Hyderabadi / Hinglish / हिंदी / English and script names", () => {
+  assert.equal(LANGUAGE_LABEL.hyderabadi, "Hyderabadi");
   assert.equal(LANGUAGE_LABEL.hinglish, "Hinglish");
   assert.equal(LANGUAGE_LABEL.hindi, "हिंदी");
+  assert.equal(LANGUAGE_LABEL.english, "English");
+  assert.equal(LANGUAGE_NAME.hyderabadi, "Hyderabadi (Roman)");
   assert.equal(LANGUAGE_NAME.hinglish, "Hinglish (Roman)");
   assert.equal(LANGUAGE_NAME.hindi, "Hindi (Devanagari)");
 });
 
-test("Bulbul locale: Hinglish and Hindi -> hi-IN, English -> en-IN", () => {
+test("Bulbul locale: Hyderabadi/Hinglish/Hindi -> hi-IN, English -> en-IN", () => {
+  assert.equal(bulbulLanguageCode("hyderabadi"), "hi-IN");
   assert.equal(bulbulLanguageCode("hinglish"), "hi-IN");
   assert.equal(bulbulLanguageCode("hindi"), "hi-IN");
   assert.equal(bulbulLanguageCode("english"), "en-IN");
@@ -49,6 +53,8 @@ test("default bubbles follow selected language for every tier", () => {
       else assert.doesNotMatch(text, DEVANAGARI);
     }
   }
-  assert.match(defaultBubble("hinglish", "bad"), /Bro|Task|lock in/i);
-  assert.equal(defaultBubble("nonsense", "bad"), DEFAULT_BUBBLES.hinglish.bad);
+  // Hyderabadi bubbles use local slang
+  assert.match(defaultBubble("hyderabadi", "bad"), /Bhai|kaiku|scroll/i);
+  assert.match(defaultBubble("hyderabadi", "good"), /Hau|jamke/i);
+  assert.equal(defaultBubble("nonsense", "bad"), DEFAULT_BUBBLES.hyderabadi.bad);
 });

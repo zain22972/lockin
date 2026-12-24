@@ -46,8 +46,8 @@ export function submitVoice(blob: Blob, params: Omit<TaskRequest, "task">): Prom
   return request<TaskResponse>(`/voice-task?${q.toString()}`, { method: "POST", body: form });
 }
 
-/** Bulbul locale is derived server-side from `language` (Hinglish/Hindi hi-IN, English en-IN). */
-export function roastVoice(text: string, language: Language = "hinglish"): Promise<RoastVoiceResponse> {
+/** Bulbul locale is derived server-side from `language` (Hyderabadi/Hinglish/Hindi hi-IN, English en-IN). */
+export function roastVoice(text: string, language: Language = "hyderabadi"): Promise<RoastVoiceResponse> {
   return request<RoastVoiceResponse>("/roast-voice", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

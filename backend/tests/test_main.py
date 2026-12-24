@@ -17,6 +17,7 @@ from backend.services.sarvam_tts import bulbul_language_code
 client = TestClient(app)
 DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 MILD_SWEARS = ("damn", "hell", "crap")
+HYDERABADI_MILD = ("baigan", "lanja", "dhed")
 SYNTH_TRANSCRIPT = "Bro mujhe RAG embeddings padhna hai, main baar baar phone scroll kar raha hoon"
 
 FAKE_WAV = b"RIFF" + b"\x00" * 40  # content doesn't matter in mock mode
@@ -51,6 +52,8 @@ def test_task_mock_full_response():
     assert b["roast"] and len(b["steps"]) == 3
     assert b["task_type"] == "summary"  # 'study ... rag' -> summary
     assert b["first_step_done"]
+    assert b["language"] == "hyderabadi"  # default
+    assert "bas itna hi" in b["first_step_done"]  # Hyderabadi first action
     assert b["bot_state"] == "Cooked Bot"  # 3 delays -> score 50-60? -> check below
     assert b["score"] == bot_score(0, 3, 0)
 
@@ -86,8 +89,8 @@ def test_good_state_gets_hype_not_roast():
     r = client.post("/task", json={"task": "finish assignment", "tasks_done": 5, "streak": 4})
     b = r.json()
     assert b["bot_tier"] == "good"
-    # mock hype line — proves no-roast path for good tier
-    assert any(w in b["roast"].lower() for w in ("let's go", "aura", "certified"))
+    # mock hype line — proves no-roast path for good tier (default Hyderabadi here)
+    assert any(w in b["roast"].lower() for w in ("let's go", "aura", "certified", "hau", "jamke"))
 
 
 def test_bad_state_gets_strong_roast():
@@ -172,17 +175,32 @@ def test_cors_origins_env_parsing(monkeypatch):
 # ---------- language + swear filter ----------
 
 
-def test_language_defaults_to_hinglish_roman_script():
+def test_language_defaults_to_hyderabadi_roman_slang():
     r = client.post("/task", json={"task": "write my essay", "tasks_delayed": 3})
     assert r.status_code == 200
     b = r.json()
-    assert b["language"] == "hinglish"
+    assert b["language"] == "hyderabadi"
     assert b["bot_tier"] == "bad"
     assert b["task_type"] == "draft"
     for text in [b["roast"], b["first_step_done"], *b["steps"]]:
         assert text and not DEVANAGARI.search(text)
-    assert "Abhi iska" in b["first_step_done"]  # Hinglish first action
-    assert any(w in b["roast"].lower() for w in ("bhai", "hai", "nahi", "kar", "bro"))
+    assert "Isko abhi 5 line" in b["first_step_done"]  # Hyderabadi first action
+    assert "baigan" in b["first_step_done"]
+    roast = b["roast"].lower()
+    assert any(w in roast for w in ("bhai", "kaiku", "hau", "dost", "larping", "teen"))
+
+
+def test_language_hinglish_roman_mix():
+    r = client.post(
+        "/task",
+        json={"task": "write my essay", "tasks_delayed": 3, "language": "hinglish"},
+    )
+    assert r.status_code == 200
+    b = r.json()
+    assert b["language"] == "hinglish"
+    assert "Abhi iska" in b["first_step_done"]
+    for text in [b["roast"], b["first_step_done"], *b["steps"]]:
+        assert text and not DEVANAGARI.search(text)
 
 
 def test_language_hindi_girl_boss_devanagari():
@@ -227,8 +245,8 @@ def test_language_validation_rejects_unknown():
 
 
 def test_normalize_language_and_first_step_for_all_languages():
-    assert normalize_language(None) == "hinglish"
-    assert normalize_language("klingon") == "hinglish"
+    assert normalize_language(None) == "hyderabadi"
+    assert normalize_language("klingon") == "hyderabadi"
     assert tuple(normalize_language(lang) for lang in LANGUAGES) == LANGUAGES
     expected_type = "draft"
     for lang in LANGUAGES:
@@ -237,6 +255,9 @@ def test_normalize_language_and_first_step_for_all_languages():
         assert step["action"]
         if lang == "hindi":
             assert DEVANAGARI.search(step["action"])
+        elif lang == "hyderabadi":
+            assert not DEVANAGARI.search(step["action"])
+            assert "draft" in step["action"] and "baigan" in step["action"]
         elif lang == "hinglish":
             assert not DEVANAGARI.search(step["action"])
             assert "draft" in step["action"]
@@ -244,11 +265,28 @@ def test_normalize_language_and_first_step_for_all_languages():
             assert step["action"].startswith("Write a 5-sentence")
     # deterministic fallback category is localized too
     assert DEVANAGARI.search(first_step_done("do the thing", "hindi")["action"])
+    assert not DEVANAGARI.search(first_step_done("do the thing", "hyderabadi")["action"])
     assert not DEVANAGARI.search(first_step_done("do the thing", "hinglish")["action"])
+    assert "nakko" in first_step_done("do the thing", "hyderabadi")["action"]
 
 
 def test_system_prompt_language_script_intensity_and_filter():
     bad = {"state": "Cooked Bot", "tier": "bad"}
+    hyderabadi_clean = _build_system_prompt(80, True, bad, "hyderabadi")
+    assert "OUTPUT LANGUAGE = HYDERABADI" in hyderabadi_clean
+    assert "ROMAN script" in hyderabadi_clean and "NEVER use Devanagari" in hyderabadi_clean
+    assert "kaiku" in hyderabadi_clean and "nakko" in hyderabadi_clean
+    assert "SWEAR FILTER ON — ZERO PROFANITY" in hyderabadi_clean
+    assert "baigan" in hyderabadi_clean and "not even mild ones" in hyderabadi_clean
+    assert "savage roast" in hyderabadi_clean  # slider controls intensity
+
+    hyderabadi_off = _build_system_prompt(50, False, bad, "hyderabadi")
+    assert "SWEAR FILTER OFF — MILD GEN Z / HYDERABADI GAALI ALLOWED" in hyderabadi_off
+    assert "baigan" in hyderabadi_off and "lanja" in hyderabadi_off
+    assert "strictly forbidden" in hyderabadi_off.lower()
+    assert "slurs" in hyderabadi_off.lower()
+    assert "standard Gen Z banter" in hyderabadi_off
+
     hinglish_clean = _build_system_prompt(80, True, bad, "hinglish")
     assert "OUTPUT LANGUAGE = HINGLISH" in hinglish_clean
     assert "ROMAN script" in hinglish_clean and "NEVER use Devanagari" in hinglish_clean
@@ -257,7 +295,7 @@ def test_system_prompt_language_script_intensity_and_filter():
     assert "savage roast" in hinglish_clean  # slider controls intensity
 
     hinglish_off = _build_system_prompt(80, False, bad, "hinglish")
-    assert "SWEAR FILTER OFF — MILD GEN Z SWEARING ALLOWED" in hinglish_off
+    assert "SWEAR FILTER OFF — MILD GEN Z / HYDERABADI GAALI ALLOWED" in hinglish_off
     assert "still strictly forbidden" in hinglish_off.lower()
     assert "slurs" in hinglish_off.lower()
 
@@ -271,11 +309,14 @@ def test_system_prompt_language_script_intensity_and_filter():
     good = {"state": "Girl Boss", "tier": "good"}
     good_prompt = _build_system_prompt(50, False, good, "hindi")
     assert "NEVER roast" in good_prompt and "OUTPUT LANGUAGE = HINDI" in good_prompt
-    assert "MILD GEN Z SWEARING ALLOWED" in good_prompt
+    assert "MILD GEN Z / HYDERABADI GAALI ALLOWED" in good_prompt
+    assert "always wins over the roast intensity slider" in good_prompt
 
 
 def test_script_guard_matches_language():
     assert _matches_language(["Bro lock in kar"], "hinglish")
+    assert _matches_language(["Bhai kaiku time waste kar raha hai, hau lock in kar"], "hyderabadi")
+    assert not _matches_language(["भई लॉक इन कर"], "hyderabadi")
     assert not _matches_language(["भई लॉक इन कर"], "hinglish")
     assert not _matches_language(["Bro lock in kar"], "hindi")
     assert _matches_language(["भई लॉक इन कर"], "hindi")
@@ -284,6 +325,7 @@ def test_script_guard_matches_language():
     # mixed-script token like "बhai" is rejected for every language
     assert not _matches_language(["बhai, तू लॉक इन कर"], "hindi")
     assert not _matches_language(["बhai, lock in kar"], "hinglish")
+    assert not _matches_language(["बhai, kaiku time waste"], "hyderabadi")
     # Hindi may keep technical acronyms in Latin as whole tokens
     assert _matches_language(["भई DBMS और SQL का रिवीजन कर"], "hindi")
     assert not re.search(r"(?:[\u0900-\u097F][A-Za-z]|[A-Za-z][\u0900-\u097F])", "भई DBMS और SQL का रिवीजन कर")
@@ -294,32 +336,88 @@ def test_mock_swear_filter_on_zero_vs_off_mild():
     clean_hinglish = [_mock_response(bad, "hinglish", True)["roast"] for _ in range(40)]
     assert all(not any(w in line.lower() for w in MILD_SWEARS) for line in clean_hinglish)
     assert all(not DEVANAGARI.search(line) for line in clean_hinglish)
+    assert all("bakwaas" not in line.lower() for line in clean_hinglish)
 
     spicy_hinglish = [_mock_response(bad, "hinglish", False)["roast"] for _ in range(40)]
     assert all(any(w in line.lower() for w in MILD_SWEARS) for line in spicy_hinglish)
     assert all(not DEVANAGARI.search(line) for line in spicy_hinglish)
 
+    clean_hyderabadi = [_mock_response(bad, "hyderabadi", True)["roast"] for _ in range(40)]
+    assert all(not any(w in line.lower() for w in HYDERABADI_MILD) for line in clean_hyderabadi)
+    assert all(not DEVANAGARI.search(line) for line in clean_hyderabadi)
+    assert all(any(w in line.lower() for w in ("bhai", "kaiku", "hau", "dost")) for line in clean_hyderabadi)
+
+    spicy_hyderabadi = [_mock_response(bad, "hyderabadi", False)["roast"] for _ in range(40)]
+    assert all(any(w in line.lower() for w in HYDERABADI_MILD) for line in spicy_hyderabadi)
+    assert all(not DEVANAGARI.search(line) for line in spicy_hyderabadi)
+
     spicy_english = [_mock_response(bad, "english", False)["roast"] for _ in range(40)]
     assert all(any(w in line.lower() for w in MILD_SWEARS) for line in spicy_english)
 
-    # Good tier stays pure hype regardless of filter
+    clean_english = [_mock_response(bad, "english", True)["roast"] for _ in range(40)]
+    assert all(not any(w in line.lower() for w in MILD_SWEARS) for line in clean_english)
+
+    clean_hindi = [_mock_response(bad, "hindi", True)["roast"] for _ in range(40)]
+    assert all(DEVANAGARI.search(line) and "बकवास" not in line for line in clean_hindi)
+
+    # Good tier stays pure hype regardless of filter or language
     good = {"state": "Girl Boss", "tier": "good"}
-    hype = _mock_response(good, "hinglish", False)
-    assert "Bot" not in hype["roast"] and "Girl Boss" not in hype["roast"]
-    assert not DEVANAGARI.search(hype["roast"])
+    for lang in LANGUAGES:
+        hype = _mock_response(good, lang, False)
+        assert hype["roast"]
+        assert "Cooked" not in hype["roast"]
+        if lang == "hindi":
+            assert DEVANAGARI.search(hype["roast"])
+        else:
+            assert not DEVANAGARI.search(hype["roast"])
+
+
+def test_mock_all_languages_all_tiers_and_slider_states():
+    for lang in LANGUAGES:
+        for tier, state in (
+            ("bad", "Cooked Bot"),
+            ("mid", "Performative Bot"),
+            ("good", "Locked In Bot"),
+        ):
+            res = _mock_response({"state": state, "tier": tier}, lang, False)
+            assert res["roast"] and len(res["steps"]) == 3
+            for text in [res["roast"], *res["steps"]]:
+                if lang == "hindi":
+                    assert DEVANAGARI.search(text), (lang, tier, text)
+                else:
+                    assert not DEVANAGARI.search(text), (lang, tier, text)
+                    assert re.search(r"[A-Za-z]", text), (lang, tier, text)
+    # Slider still maps to explicit intensity guidance in every language.
+    bad = {"state": "Cooked Bot", "tier": "bad"}
+    for lang in LANGUAGES:
+        assert "gentle teasing" in _build_system_prompt(10, True, bad, lang)
+        assert "standard Gen Z banter" in _build_system_prompt(50, True, bad, lang)
+        assert "savage roast" in _build_system_prompt(90, True, bad, lang)
+        # Filter rule always wins over slider heat.
+        assert "filter rule always wins" in _build_system_prompt(90, True, bad, lang)
 
 
 def test_roast_voice_bulbul_language_mapping():
+    assert bulbul_language_code("hyderabadi") == "hi-IN"
     assert bulbul_language_code("hinglish") == "hi-IN"
     assert bulbul_language_code("hindi") == "hi-IN"
     assert bulbul_language_code("english") == "en-IN"
     assert bulbul_language_code(None) == "hi-IN"
 
-    for language, expected in (("hinglish", "hi-IN"), ("hindi", "hi-IN"), ("english", "en-IN")):
+    for language, expected in (
+        ("hyderabadi", "hi-IN"),
+        ("hinglish", "hi-IN"),
+        ("hindi", "hi-IN"),
+        ("english", "en-IN"),
+    ):
         r = client.post("/roast-voice", json={"text": "Lock in bhai", "language": language})
         assert r.status_code == 200
         assert r.json()["language_code"] == expected
         assert r.json()["source"] == "mock"
+
+    # default request language is Hyderabadi -> hi-IN
+    r = client.post("/roast-voice", json={"text": "Lock in bhai"})
+    assert r.json()["language_code"] == "hi-IN"
 
     # explicit language_code override still works
     r = client.post("/roast-voice", json={"text": "x", "language": "english", "language_code": "hi-IN"})
@@ -345,14 +443,46 @@ def test_voice_task_preserves_saaras_transcript_while_localizing_plan(monkeypatc
     for text in [b["roast"], b["first_step_done"], *b["steps"]]:
         assert DEVANAGARI.search(text)
 
-    # same preserved transcript, now with Hinglish output
+    # same preserved transcript, now with Hyderabadi output (default)
     r2 = client.post(
+        "/voice-task",
+        files={"file": ("voice.webm", FAKE_WAV, "audio/webm")},
+        params={"language": "hyderabadi", "tasks_delayed": 3},
+    )
+    b2 = r2.json()
+    assert b2["transcript"] == SYNTH_TRANSCRIPT
+    assert b2["language"] == "hyderabadi"
+    for text in [b2["roast"], b2["first_step_done"], *b2["steps"]]:
+        assert not DEVANAGARI.search(text)
+    assert "bas itna hi" in b2["first_step_done"]
+    assert any(w in b2["roast"].lower() for w in ("bhai", "kaiku", "hau", "dost", "larping"))
+
+    # Hinglish output still preserves the same transcript
+    r3 = client.post(
         "/voice-task",
         files={"file": ("voice.webm", FAKE_WAV, "audio/webm")},
         params={"language": "hinglish", "tasks_delayed": 3},
     )
-    b2 = r2.json()
-    assert b2["transcript"] == SYNTH_TRANSCRIPT
-    assert b2["language"] == "hinglish"
-    for text in [b2["roast"], b2["first_step_done"], *b2["steps"]]:
+    b3 = r3.json()
+    assert b3["transcript"] == SYNTH_TRANSCRIPT
+    assert b3["language"] == "hinglish"
+    for text in [b3["roast"], b3["first_step_done"], *b3["steps"]]:
         assert not DEVANAGARI.search(text)
+
+
+def test_voice_task_defaults_to_hyderabadi_and_preserves_transcript(monkeypatch):
+    captured = {}
+
+    def fake_transcribe(audio_bytes, filename="audio.wav", language_code="unknown"):
+        captured["audio"] = audio_bytes
+        return {"transcript": SYNTH_TRANSCRIPT, "source": "saaras:v4"}
+
+    monkeypatch.setattr("backend.main.transcribe", fake_transcribe)
+    r = client.post("/voice-task", files={"file": ("voice.webm", FAKE_WAV, "audio/webm")})
+    assert r.status_code == 200
+    b = r.json()
+    assert captured["audio"] == FAKE_WAV
+    assert b["transcript"] == SYNTH_TRANSCRIPT
+    assert b["transcript_source"] == "saaras:v4"
+    assert b["language"] == "hyderabadi"
+    assert not DEVANAGARI.search(b["roast"])

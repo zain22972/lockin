@@ -17,7 +17,7 @@ from backend.services.sarvam_llm import roast_and_plan
 from backend.services.sarvam_stt import transcribe
 from backend.services.sarvam_tts import bulbul_language_code, speak
 
-Language = Literal["english", "hinglish", "hindi"]
+Language = Literal["hyderabadi", "hinglish", "hindi", "english"]
 DEFAULT_CORS_ORIGINS = (
     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
 )
@@ -51,7 +51,7 @@ class TaskRequest(BaseModel):
     tasks_done: int = Field(default=0, ge=0)
     tasks_delayed: int = Field(default=0, ge=0)
     streak: int = Field(default=0, ge=0)
-    language: Language = "hinglish"  # default Hinglish (Roman script)
+    language: Language = "hyderabadi"  # default Hyderabadi (Roman slang)
 
 
 class TaskResponse(BaseModel):
@@ -73,7 +73,7 @@ class VoiceTaskResponse(TaskResponse):
 
 class RoastVoiceRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2500)
-    language: Language = "hinglish"
+    language: Language = "hyderabadi"
     language_code: Optional[str] = None  # optional explicit Bulbul override
     speaker: Optional[str] = None
 
@@ -116,7 +116,7 @@ def create_voice_task(
     tasks_done: int = Query(default=0, ge=0),
     tasks_delayed: int = Query(default=0, ge=0),
     streak: int = Query(default=0, ge=0),
-    language: Language = Query(default="hinglish"),
+    language: Language = Query(default="hyderabadi"),
 ) -> dict:
     """Voice in (Saaras STT, transcript preserved as spoken) -> roast + plan (Sarvam 105B)."""
     audio = file.file.read()
@@ -138,6 +138,6 @@ def create_voice_task(
 
 @app.post("/roast-voice", response_model=RoastVoiceResponse)
 def roast_voice(payload: RoastVoiceRequest) -> dict:
-    """Coach text -> spoken audio, base64 WAV (Bulbul TTS). Hinglish/Hindi = hi-IN, English = en-IN."""
+    """Coach text -> spoken audio, base64 WAV (Bulbul TTS). Hyderabadi/Hinglish/Hindi = hi-IN, English = en-IN."""
     code = payload.language_code or bulbul_language_code(payload.language)
     return speak(text=payload.text, language_code=code, speaker=payload.speaker)

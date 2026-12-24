@@ -4,7 +4,8 @@ Product: Sarvam 105B (Token Factory)
 Model:   sarvam-105b-conversations (32K, reasoning off — fast roast/plan)
 Docs:    https://docs.sarvam.ai
 
-Language: english | hinglish (default, Roman script) | hindi (Devanagari).
+Language: hyderabadi (default, Roman Hyderabadi slang) | hinglish (Roman mix)
+          | hindi (Devanagari) | english.
 Mock mode: USE_MOCK_SARVAM=true (or missing SARVAM_API_KEY) = zero credits.
 Real calls have a 30s timeout and fall back to mock on any error.
 """
@@ -16,7 +17,7 @@ import random
 import re
 from typing import Any, Dict, List, Optional
 
-from backend.bot import bot_score, bot_state, first_step_done, normalize_language
+from backend.bot import DEFAULT_LANGUAGE, bot_score, bot_state, first_step_done, normalize_language
 
 TIMEOUT_SECONDS = 30
 logger = logging.getLogger("lockin.sarvam")
@@ -38,6 +39,17 @@ def _extract_json(content: str) -> Dict[str, Any]:
 # Mock copy is deterministic templates (no credits) and mirrors real prompt rules:
 # clean pools for swear_filter=True, mild-spice pools for swear_filter=False.
 MOCK_ROASTS = {
+    "hyderabadi": {
+        "bad": [
+            "Bhai tu teen ghante se 'bas abhi start karta hoon' bol raha hai. Ye planning nahi, larping hai — kaiku time waste kar raha hai?",
+            "Task khola, band kiya, Instagram khol liya. Cooked behaviour hai dost, hau.",
+            "Itna delay kar diya ki task vintage ban gaya. Jaldi kar bhai, abhi bhi ho jayega.",
+        ],
+        "mid": [
+            "Aesthetic planning productivity nahi hai. Notes sundar hain, action zero. Kaiku bas soch raha hai? Kaam shuru kar.",
+            "Task ke aas-paas busy-work kar raha hai, task khud nahi. Light le dost, shuru ho ja.",
+        ],
+    },
     "english": {
         "bad": [
             "Bro you've been 'about to start' for 3 hours. That's not planning, that's larping.",
@@ -74,6 +86,17 @@ MOCK_ROASTS = {
 }
 
 MOCK_ROASTS_OFF = {
+    "hyderabadi": {
+        "bad": [
+            "Bhai baigan, tu teen ghante se 'bas abhi start karta hoon' bol raha hai. Ye planning nahi, larping hai — kaiku time waste kar raha hai?",
+            "Task khola, band kiya, Instagram khol liya. Kya baigan behaviour hai dost, cooked.",
+            "Itna delay kar diya ki task vintage ban gaya. Lanja mat ban, abhi bhi ho jayega.",
+        ],
+        "mid": [
+            "Aesthetic planning productivity nahi hai, baigan. Notes sundar hain, action zero. Shuru ho ja.",
+            "Task ke aas-paas busy-work kar raha hai, task khud nahi. Dhed mat ban, light le aur kaam kar.",
+        ],
+    },
     "english": {
         "bad": [
             "Damn bro, you've been 'about to start' for 3 hours. That's not planning, that's larping.",
@@ -110,6 +133,10 @@ MOCK_ROASTS_OFF = {
 }
 
 MOCK_HYPE = {
+    "hyderabadi": [
+        "Hau hau! Streak zinda hai aur tu sach mein locked in hai. Aise hi jamke reh!",
+        "Certified locked in behaviour. Aura aasman pe. Ek aur rep maar!",
+    ],
     "english": [
         "LET'S GO. Streak's alive and you're actually him. Keep cooking.",
         "Certified locked in behavior. Aura through the roof. One more rep.",
@@ -125,6 +152,11 @@ MOCK_HYPE = {
 }
 
 MOCK_STEPS = {
+    "hyderabadi": [
+        "25 minute ka timer laga, phone doosre kamre mein rakh",
+        "Jo abhi padha uske 3 bullet notes likh",
+        "1 chhota practice sawal kar, phir 5 minute break le",
+    ],
     "english": [
         "25-minute timer, phone in another room",
         "Write 3 bullet notes on what you just covered",
@@ -143,6 +175,14 @@ MOCK_STEPS = {
 }
 
 LANGUAGE_RULES = {
+    "hyderabadi": (
+        "OUTPUT LANGUAGE = HYDERABADI: Write the roast/cheer and all 3 steps in natural Hyderabadi "
+        "Hindi with local Hyderabadi slang in ROMAN script (Latin letters) only — use words like "
+        "'Bhai', 'kaiku', 'hau', 'nakko', 'light le', 'dost', 'jaldi', 'mast'. NEVER use Devanagari "
+        "characters and never mix scripts inside a word. "
+        "Example: 'Bhai tu abhi bhi phone scroll kar raha hai? Kaiku time waste kar raha hai — "
+        "phone door rakh aur 25 minute lock in kar.' "
+    ),
     "english": (
         "OUTPUT LANGUAGE = ENGLISH: Write the roast/cheer and all 3 steps in English. "
         "Use Latin script only, no Devanagari. "
@@ -194,14 +234,18 @@ def _language_rule(language: str) -> str:
 def _filter_rule(swear_filter: bool) -> str:
     if swear_filter:
         return (
-            "SWEAR FILTER ON — ZERO PROFANITY: absolutely no swear words or profanity at all, "
-            "not even mild ones like damn, hell, crap, or Hindi gaalis. No slurs, no hate, ever. "
+            "SWEAR FILTER ON — ZERO PROFANITY: absolutely no swear words or gaalis at all — "
+            "not even mild ones like damn, hell, crap, baigan, lanja, dhed, or bakwaas. "
+            "No slurs, no hate, ever. This rule always wins over the roast intensity slider. "
         )
     return (
-        "SWEAR FILTER OFF — MILD GEN Z SWEARING ALLOWED: mild Gen Z swears and Hinglish slang are okay "
-        "for flavour (e.g. 'damn', 'hell', 'crap', 'bhai', 'yaar', 'bakwaas'), but strong/explicit "
-        "profanity, slurs, hate, harassment and targeted abuse are STILL strictly forbidden. "
-        "Keep it playful, never cruel. "
+        "SWEAR FILTER OFF — MILD GEN Z / HYDERABADI GAALI ALLOWED: mild Gen Z swears and "
+        "Hyderabadi/Hinglish gaali-slang are okay for flavour (e.g. 'damn', 'hell', 'crap', "
+        "'baigan', 'lanja', 'dhed', 'bhai', 'yaar', 'bakwaas'), but strong/explicit profanity, "
+        "slurs, hate, harassment, family/caste/religion/gender attacks and targeted abuse are "
+        "STILL strictly forbidden. Use at most one mild word, keep it playful and never cruel, "
+        "and match the selected language's flavour. This rule always wins over the roast "
+        "intensity slider. "
     )
 
 
@@ -209,7 +253,7 @@ def _build_system_prompt(
     roast_intensity: int,
     swear_filter: bool,
     state: Dict[str, object],
-    language: str = "hinglish",
+    language: str = DEFAULT_LANGUAGE,
 ) -> str:
     tier = state["tier"]
     name = state["state"]
@@ -259,12 +303,13 @@ def _matches_language(texts: List[str], language: str) -> bool:
     has_mixed_word = bool(MIXED_SCRIPT_WORD_RE.search(joined))
     if language == "hindi":
         return has_devanagari and not has_mixed_word
-    if language == "hinglish":
-        return has_latin and not has_devanagari and not has_mixed_word
+    # Hyderabadi, Hinglish and English are all Roman/Latin script only.
     return has_latin and not has_devanagari and not has_mixed_word
 
 
-def _mock_response(state: Dict[str, object], language: str = "hinglish", swear_filter: bool = True) -> Dict[str, Any]:
+def _mock_response(
+    state: Dict[str, object], language: str = DEFAULT_LANGUAGE, swear_filter: bool = True
+) -> Dict[str, Any]:
     lang = normalize_language(language)
     tier = state["tier"]
     if tier == "good":
@@ -282,7 +327,7 @@ def roast_and_plan(
     tasks_done: int = 0,
     tasks_delayed: int = 0,
     streak: int = 0,
-    language: str = "hinglish",
+    language: str = DEFAULT_LANGUAGE,
 ) -> Dict[str, Any]:
     """Roast the delayed task, break it into 3 steps, add bot state + first action.
 

@@ -7,6 +7,7 @@ import {
   buildReminder,
   isInQuietHours,
   type Character,
+  type Language,
   type NotificationSupport,
   type ReminderScenario,
   type ReminderSettings,
@@ -24,6 +25,7 @@ interface Props {
   stateLabel: string;
   activeTask: string;
   streak: number;
+  language: Language;
   onDemo: (scenario: ReminderScenario) => string;
   onResetHistory: () => void;
 }
@@ -60,6 +62,7 @@ export function RoastCenter({
   stateLabel,
   activeTask,
   streak,
+  language,
   onDemo,
   onResetHistory,
 }: Props) {
@@ -93,8 +96,9 @@ export function RoastCenter({
         character,
         task: activeTask.trim() || "RAG notes",
         streak,
+        language,
       }),
-    [tier, character, activeTask, streak],
+    [tier, character, activeTask, streak, language],
   );
   const autoHour = `${AUTO_RULES.streakDyingHour % 12 || 12} ${AUTO_RULES.streakDyingHour >= 12 ? "PM" : "AM"}`;
 

@@ -21,7 +21,7 @@ _client: Optional[Any] = None
 
 
 def bulbul_language_code(language: Optional[str]) -> str:
-    """Bulbul locale for the selected bot language: Hinglish/Hindi -> hi-IN, English -> en-IN."""
+    """Bulbul locale: Hyderabadi/Hinglish/Hindi -> hi-IN, English -> en-IN."""
     return "en-IN" if normalize_language(language) == "english" else "hi-IN"
 
 

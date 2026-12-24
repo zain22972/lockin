@@ -6,6 +6,7 @@
  *   mid  (Performative Bot / Girlie)        -> MEDIUM callout
  *   good (Locked In Bot / Girl Boss)        -> HYPE only
  *
+ * Copy follows the selected language: hyderabadi (default) | hinglish | hindi | english.
  * This file has no runtime imports so `node --test` can load the .ts directly.
  */
 
@@ -14,6 +15,8 @@ export type Character = "male" | "female";
 export type Tone = "strong" | "medium" | "hype";
 export type ReminderScenario = "procrastinating" | "task_delayed" | "timer_not_started" | "streak_dying";
 export type NotificationSupport = "granted" | "denied" | "default" | "unsupported";
+export type Language = "hyderabadi" | "hinglish" | "hindi" | "english";
+export const DEFAULT_LANGUAGE: Language = "hyderabadi";
 
 export interface ReminderSettings {
   autoEnabled: boolean;
@@ -28,6 +31,7 @@ export interface Reminder {
   character: Character;
   stateLabel: string;
   tone: Tone;
+  language: Language;
   title: string;
   body: string;
   taskLabel: string;
@@ -39,6 +43,7 @@ export interface ReminderInput {
   character: Character;
   task?: string | null;
   streak?: number;
+  language?: Language;
 }
 
 export const REMINDER_SETTINGS_KEY = "lockin_reminders_v1";
@@ -124,37 +129,139 @@ export function taskLabel(task?: string | null): string {
   return first.length > 56 ? `${first.slice(0, 55).trimEnd()}…` : first;
 }
 
-/** Build the exact title/body/tone for a scenario, state, character and task. */
+/** Title suffix per language: "Cooked Bot watching." / "Cooked Bot dekh raha hai." */
+const TITLE_SUFFIX: Record<Language, string> = {
+  english: "watching.",
+  hinglish: "watching.",
+  hyderabadi: "dekh raha hai.",
+  hindi: "देख रहा है।",
+};
+
+interface BodyCtx {
+  taskStart: string;
+  task: string;
+  streakStart: string;
+}
+
+function streakPhrase(streak: number, language: Language): string {
+  if (language === "hindi") return streak > 0 ? `${streak}-दिन का स्ट्रीक` : "तेरा स्ट्रीक";
+  return streak > 0 ? `${streak}-day streak is` : "Your streak is";
+}
+
+/** Bodies per language. Mild flavour only — no slurs, hate or targeted abuse anywhere. */
+const BODIES: Record<Language, Record<Tier, Record<ReminderScenario, (c: BodyCtx) => string>>> = {
+  english: {
+    bad: {
+      procrastinating: ({ taskStart }) =>
+        `${taskStart} still closed? You've been "about to start" all day. Open it and lock in for 25. NOW.`,
+      task_delayed: ({ taskStart }) => `${taskStart} delayed. Again. That's not "later", that's larping. 25 minutes. Start now.`,
+      timer_not_started: ({ task }) => `Timer's still at 25:00 and ${task} isn't going to do itself. Hit START. No excuses.`,
+      streak_dying: ({ streakStart }) => `${streakStart} on life support. One 25-min session before midnight. Don't let it flatline.`,
+    },
+    mid: {
+      procrastinating: ({ taskStart }) =>
+        `Lots of planning, zero opening. ${taskStart} — still untouched. Give me one real step, not a prettier to-do list.`,
+      task_delayed: ({ taskStart }) => `Delayed again? The aesthetic is immaculate, the progress isn't. ${taskStart}, 25 minutes. Go.`,
+      timer_not_started: ({ taskStart }) =>
+        `Timer not started. You've got the vibe, the plan, and zero minutes logged. ${taskStart} won't finish itself — press START.`,
+      streak_dying: ({ streakStart }) => `${streakStart} fading while you curate your next move. One 25-min session. Keep it.`,
+    },
+    good: {
+      procrastinating: ({ task }) => `You've got aura to spare. Next up: ${task} — 25 minutes and the streak gets even louder. Let's go!`,
+      task_delayed: ({ taskStart }) =>
+        `Even legends take a beat. ${taskStart} can still happen today — one 25-min rep, aura included. You've got this!`,
+      timer_not_started: ({ taskStart }) => `Timer's waiting, champ. ${taskStart}, 25 minutes, one more aura haul. You've got this!`,
+      streak_dying: ({ streakStart }) => `${streakStart} looking legendary. One 25-min session today keeps the flame alive. Let's go!`,
+    },
+  },
+  hinglish: {
+    bad: {
+      procrastinating: ({ taskStart }) =>
+        `${taskStart} abhi bhi band hai? Poore din "bas start karne wala tha". Khol aur 25 minute lock in kar. Abhi.`,
+      task_delayed: ({ taskStart }) => `${taskStart} delay hua. Phir se. Ye "baad mein" nahi, larping hai. 25 minute. Abhi start kar.`,
+      timer_not_started: ({ task }) => `Timer abhi bhi 25:00 pe hai aur ${task} khud nahi hone wala. START maar. Bahane nahi.`,
+      streak_dying: ({ streakStart }) => `${streakStart} ventilator pe hai. Midnight se pehle ek 25-minute session. Marne mat de.`,
+    },
+    mid: {
+      procrastinating: ({ taskStart }) =>
+        `Planning bahut ho gayi, kholna zero. ${taskStart} — abhi bhi untouched. Ek real step de, sundar to-do list nahi.`,
+      task_delayed: ({ taskStart }) => `Phir delay? Aesthetic immaculate hai, progress nahi. ${taskStart}, 25 minute. Chal.`,
+      timer_not_started: ({ taskStart }) =>
+        `Timer start nahi hua. Vibe hai, plan hai, minutes zero. ${taskStart} khud finish nahi hoga — START maar.`,
+      streak_dying: ({ streakStart }) => `${streakStart} fade ho raha hai. Ek 25-minute session. Rakh le.`,
+    },
+    good: {
+      procrastinating: ({ task }) => `Aura spare hai. Next: ${task} — 25 minute aur streak aur loud hoga. Let's go!`,
+      task_delayed: ({ taskStart }) =>
+        `Legends bhi break lete hain. ${taskStart} aaj bhi ho sakta hai — ek 25-minute rep, aura included. You've got this!`,
+      timer_not_started: ({ taskStart }) => `Timer wait kar raha hai, champ. ${taskStart}, 25 minute, ek aur aura haul. You've got this!`,
+      streak_dying: ({ streakStart }) => `${streakStart} legendary hai. Aaj ek 25-minute session se flame zinda rahega. Let's go!`,
+    },
+  },
+  hyderabadi: {
+    bad: {
+      procrastinating: ({ taskStart }) =>
+        `${taskStart} abhi bhi band hai? Poora din "bas abhi start karta hoon" bolte gaya. Khol aur 25 minute lock in kar. Abhi.`,
+      task_delayed: ({ taskStart }) => `${taskStart} delay kar diya. Phir se. Ye "baad mein" nahi, larping hai. 25 minute. Abhi start kar.`,
+      timer_not_started: ({ task }) => `Timer abhi bhi 25:00 pe hai aur ${task} khud nahi hone wala. START dabaa. Bahane nakko.`,
+      streak_dying: ({ streakStart }) => `${streakStart} ventilator pe hai. Midnight se pehle ek 25-minute session. Marne nakko de.`,
+    },
+    mid: {
+      procrastinating: ({ taskStart }) =>
+        `Planning mast hai, kholna zero. ${taskStart} — abhi bhi touch nahi kiya. Ek real step de, sundar to-do list nahi.`,
+      task_delayed: ({ taskStart }) => `Phir delay? Aesthetic immaculate hai, progress nahi. ${taskStart}, 25 minute. Chal.`,
+      timer_not_started: ({ taskStart }) =>
+        `Timer start nahi hua. Vibe hai, plan hai, minutes zero. ${taskStart} khud finish nahi hoga — START dabaa.`,
+      streak_dying: ({ streakStart }) => `${streakStart} fade ho raha hai, tu next move curate kar raha hai. Ek 25-minute session. Rakh le.`,
+    },
+    good: {
+      procrastinating: ({ task }) => `Aura full hai tere paas. Next: ${task} — 25 minute aur streak aur loud hoga. Hau, chal!`,
+      task_delayed: ({ taskStart }) =>
+        `Legends bhi break lete hain. ${taskStart} aaj bhi ho sakta hai — ek 25-minute rep, aura included. Tu kar lega!`,
+      timer_not_started: ({ taskStart }) => `Timer wait kar raha hai, champ. ${taskStart}, 25 minute, ek aur aura haul. Tu kar lega!`,
+      streak_dying: ({ streakStart }) => `${streakStart} legendary lag raha hai. Aaj ek 25-minute session se flame zinda rahega. Hau chal!`,
+    },
+  },
+  hindi: {
+    bad: {
+      procrastinating: ({ taskStart }) =>
+        `${taskStart} अभी भी बंद है? पूरा दिन "बस अभी शुरू करता हूँ" बोलते निकल गया। खोल और 25 मिनट लॉक इन कर। अभी।`,
+      task_delayed: ({ taskStart }) => `${taskStart} टल गया। फिर से। ये "बाद में" नहीं, लार्पिंग है। 25 मिनट। अभी शुरू कर।`,
+      timer_not_started: ({ task }) => `टाइमर अभी भी 25:00 पर है और ${task} खुद नहीं होने वाला। START दबा। बहाने नहीं।`,
+      streak_dying: ({ streakStart }) => `${streakStart} वेंटिलेटर पर है। आधी रात से पहले एक 25 मिनट का सेशन। मरने मत दे।`,
+    },
+    mid: {
+      procrastinating: ({ taskStart }) =>
+        `प्लानिंग बहुत हो गई, खोलना ज़ीरो। ${taskStart} — अब भी अछूता। एक असली कदम दे, सुंदर टू-डू लिस्ट नहीं।`,
+      task_delayed: ({ taskStart }) => `फिर टाला? एस्थेटिक इमैक्युलेट, प्रोग्रेस ज़ीरो। ${taskStart}, 25 मिनट। चल।`,
+      timer_not_started: ({ taskStart }) =>
+        `टाइमर स्टार्ट नहीं हुआ। वाइब है, प्लान है, मिनट ज़ीरो। ${taskStart} खुद फिनिश नहीं होगा — START दबा।`,
+      streak_dying: ({ streakStart }) => `${streakStart} धुंधला रहा है। एक 25 मिनट का सेशन। रख ले।`,
+    },
+    good: {
+      procrastinating: ({ task }) => `ऑरा तेरे पास भरपूर है। आगे: ${task} — 25 मिनट और स्ट्रीक और ऊँची होगी। चलो!`,
+      task_delayed: ({ taskStart }) =>
+        `लीजेंड्स भी ब्रेक लेते हैं। ${taskStart} आज भी हो सकता है — एक 25 मिनट का रेप, ऑरा समेत। तू कर लेगा!`,
+      timer_not_started: ({ taskStart }) => `टाइमर इंतज़ार कर रहा है, चैंप। ${taskStart}, 25 मिनट, एक और ऑरा हाल। तू कर लेगा!`,
+      streak_dying: ({ streakStart }) => `${streakStart} लेजेंडरी लग रहा है। आज एक 25 मिनट का सेशन रौशनी जलाए रखेगा। चलो!`,
+    },
+  },
+};
+
+/** Build the exact title/body/tone for a scenario, state, character, task and language. */
 export function buildReminder(input: ReminderInput): Reminder {
   const tier = input.tier;
   const character = input.character;
+  const language = input.language ?? DEFAULT_LANGUAGE;
   const tone = toneForTier(tier);
   const stateLabel = stateLabelFor(tier, character);
   const label = taskLabel(input.task);
   const task = label === "That task" ? "that task" : label;
-  const taskStart = capFirst(task);
   const streak = Math.max(0, Math.floor(input.streak ?? 0));
-  const streakStart = streak > 0 ? `${streak}-day streak is` : "Your streak is";
-
-  const bodies: Record<Tier, Record<ReminderScenario, string>> = {
-    bad: {
-      procrastinating: `${taskStart} still closed? You've been "about to start" all day. Open it and lock in for 25. NOW.`,
-      task_delayed: `${taskStart} delayed. Again. That's not "later", that's larping. 25 minutes. Start now.`,
-      timer_not_started: `Timer's still at 25:00 and ${task} isn't going to do itself. Hit START. No excuses.`,
-      streak_dying: `${streakStart} on life support. One 25-min session before midnight. Don't let it flatline.`,
-    },
-    mid: {
-      procrastinating: `Lots of planning, zero opening. ${taskStart} — still untouched. Give me one real step, not a prettier to-do list.`,
-      task_delayed: `Delayed again? The aesthetic is immaculate, the progress isn't. ${taskStart}, 25 minutes. Go.`,
-      timer_not_started: `Timer not started. You've got the vibe, the plan, and zero minutes logged. ${taskStart} won't finish itself — press START.`,
-      streak_dying: `${streakStart} fading while you curate your next move. One 25-min session. Keep it.`,
-    },
-    good: {
-      procrastinating: `You've got aura to spare. Next up: ${task} — 25 minutes and the streak gets even louder. Let's go!`,
-      task_delayed: `Even legends take a beat. ${taskStart} can still happen today — one 25-min rep, aura included. You've got this!`,
-      timer_not_started: `Timer's waiting, champ. ${taskStart}, 25 minutes, one more aura haul. You've got this!`,
-      streak_dying: `${streakStart} looking legendary. One 25-min session today keeps the flame alive. Let's go!`,
-    },
+  const ctx: BodyCtx = {
+    taskStart: capFirst(task),
+    task,
+    streakStart: streakPhrase(streak, language),
   };
 
   return {
@@ -163,8 +270,9 @@ export function buildReminder(input: ReminderInput): Reminder {
     character,
     stateLabel,
     tone,
-    title: `${stateLabel} watching.`,
-    body: bodies[tier][input.scenario],
+    language,
+    title: `${stateLabel} ${TITLE_SUFFIX[language]}`,
+    body: BODIES[language][tier][input.scenario](ctx),
     taskLabel: label,
   };
 }

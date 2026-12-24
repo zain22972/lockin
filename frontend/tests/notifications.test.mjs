@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   AUTO_RULES,
+  DEFAULT_LANGUAGE,
   DEFAULT_SETTINGS,
   FREQUENCY_CAP,
   REMINDER_SCENARIOS,
@@ -22,6 +23,8 @@ const MIN = 60 * 1000;
 const at = (hour, minute = 0) => new Date(2026, 11, 25, hour, minute, 0, 0);
 const quietOff = { ...DEFAULT_SETTINGS, autoEnabled: true, quietEnabled: false };
 const quietOn = { autoEnabled: true, quietEnabled: true, quietStart: "22:00", quietEnd: "07:00" };
+const LANGS = ["hyderabadi", "hinglish", "hindi", "english"];
+const DEVANAGARI = /[\u0900-\u097F]/;
 
 test("tone mapping: Cooked/Girlllll strong, Performative medium, Locked/Girl Boss hype", () => {
   assert.equal(toneForTier("bad"), "strong");
@@ -29,13 +32,23 @@ test("tone mapping: Cooked/Girlllll strong, Performative medium, Locked/Girl Bos
   assert.equal(toneForTier("good"), "hype");
 });
 
-test("example: Cooked Bot watching. RAG notes still closed?", () => {
+test("default reminder language is Hyderabadi with local slang", () => {
+  assert.equal(DEFAULT_LANGUAGE, "hyderabadi");
+  const r = buildReminder({ scenario: "procrastinating", tier: "bad", character: "male", task: "RAG notes" });
+  assert.equal(r.language, "hyderabadi");
+  assert.equal(r.title, "Cooked Bot dekh raha hai.");
+  assert.match(r.body, /RAG notes abhi bhi band hai/);
+  assert.match(r.body, /Khol aur 25 minute lock in kar/);
+  assert.doesNotMatch(r.body, DEVANAGARI);
+});
+
+test("example: Cooked Bot watching. RAG notes still closed? (english)", () => {
   const r = buildReminder({
     scenario: "procrastinating",
     tier: "bad",
     character: "male",
     task: "RAG notes",
-    streak: 0,
+    language: "english",
   });
   assert.equal(r.title, "Cooked Bot watching.");
   assert.equal(
@@ -47,15 +60,33 @@ test("example: Cooked Bot watching. RAG notes still closed?", () => {
 });
 
 test("strong tone uses Girlllll for female bad state", () => {
-  const r = buildReminder({ scenario: "task_delayed", tier: "bad", character: "female", task: "RAG notes" });
+  const r = buildReminder({
+    scenario: "task_delayed",
+    tier: "bad",
+    character: "female",
+    task: "RAG notes",
+    language: "english",
+  });
   assert.equal(r.title, "Girlllll watching.");
   assert.equal(r.tone, "strong");
   assert.match(r.body, /larping/);
 });
 
 test("medium tone uses Performative Bot / Performative Girlie", () => {
-  const male = buildReminder({ scenario: "procrastinating", tier: "mid", character: "male", task: "RAG notes" });
-  const female = buildReminder({ scenario: "timer_not_started", tier: "mid", character: "female", task: "RAG notes" });
+  const male = buildReminder({
+    scenario: "procrastinating",
+    tier: "mid",
+    character: "male",
+    task: "RAG notes",
+    language: "english",
+  });
+  const female = buildReminder({
+    scenario: "timer_not_started",
+    tier: "mid",
+    character: "female",
+    task: "RAG notes",
+    language: "english",
+  });
   assert.equal(male.title, "Performative Bot watching.");
   assert.equal(male.tone, "medium");
   assert.equal(female.title, "Performative Girlie watching.");
@@ -63,8 +94,22 @@ test("medium tone uses Performative Bot / Performative Girlie", () => {
 });
 
 test("hype tone uses Locked In Bot / Girl Boss and never roasts", () => {
-  const male = buildReminder({ scenario: "procrastinating", tier: "good", character: "male", task: "RAG notes", streak: 4 });
-  const female = buildReminder({ scenario: "streak_dying", tier: "good", character: "female", task: "RAG notes", streak: 4 });
+  const male = buildReminder({
+    scenario: "procrastinating",
+    tier: "good",
+    character: "male",
+    task: "RAG notes",
+    streak: 4,
+    language: "english",
+  });
+  const female = buildReminder({
+    scenario: "streak_dying",
+    tier: "good",
+    character: "female",
+    task: "RAG notes",
+    streak: 4,
+    language: "english",
+  });
   assert.equal(male.title, "Locked In Bot watching.");
   assert.equal(male.tone, "hype");
   assert.equal(female.title, "Girl Boss watching.");
@@ -75,29 +120,106 @@ test("hype tone uses Locked In Bot / Girl Boss and never roasts", () => {
   }
 });
 
-test("every scenario x tier x character builds complete copy", () => {
+test("every scenario x tier x character x language builds complete localized copy", () => {
   const tiers = ["bad", "mid", "good"];
   const characters = ["male", "female"];
-  for (const scenario of REMINDER_SCENARIOS) {
-    for (const tier of tiers) {
-      for (const character of characters) {
-        const r = buildReminder({ scenario: scenario.id, tier, character, task: "study RAG, I keep scrolling", streak: 3 });
-        assert.ok(r.title.endsWith(" watching."));
-        assert.ok(r.body.length > 20);
-        assert.ok(!r.body.includes("undefined"));
-        assert.ok(!r.body.includes("{"));
-        assert.ok(!r.body.includes("That task") || scenario.id === "procrastinating");
-        assert.equal(r.tone, toneForTier(tier));
+  for (const language of LANGS) {
+    for (const scenario of REMINDER_SCENARIOS) {
+      for (const tier of tiers) {
+        for (const character of characters) {
+          const r = buildReminder({
+            scenario: scenario.id,
+            tier,
+            character,
+            task: "study RAG, I keep scrolling",
+            streak: 3,
+            language,
+          });
+          assert.ok(r.body.length > 20, `${language}/${tier}/${scenario.id}`);
+          assert.ok(!r.body.includes("undefined"));
+          assert.ok(!r.body.includes("{"));
+          assert.ok(!r.body.includes("That task") || scenario.id === "procrastinating");
+          assert.equal(r.tone, toneForTier(tier));
+          assert.equal(r.language, language);
+          if (language === "hindi") {
+            assert.match(r.title, DEVANAGARI);
+            assert.match(r.body, DEVANAGARI);
+            assert.ok(r.title.endsWith("देख रहा है।"));
+          } else {
+            assert.ok(r.title.endsWith("watching.") || r.title.endsWith("dekh raha hai."));
+            assert.doesNotMatch(r.body, DEVANAGARI);
+          }
+        }
       }
     }
   }
 });
 
+test("Hyderabadi reminders use local slang in Roman script", () => {
+  const bad = buildReminder({ scenario: "timer_not_started", tier: "bad", character: "male", task: "RAG notes", language: "hyderabadi" });
+  assert.match(bad.body, /START dabaa\. Bahane nakko\./);
+  const good = buildReminder({ scenario: "streak_dying", tier: "good", character: "female", task: "RAG notes", streak: 2, language: "hyderabadi" });
+  assert.equal(good.title, "Girl Boss dekh raha hai.");
+  assert.match(good.body, /Hau chal!/);
+  for (const s of REMINDER_SCENARIOS) {
+    const r = buildReminder({ scenario: s.id, tier: "bad", character: "male", task: "RAG notes", language: "hyderabadi" });
+    assert.doesNotMatch(r.body, DEVANAGARI);
+    assert.ok(/[a-z]/i.test(r.body));
+  }
+});
+
+test("Hindi reminders are Devanagari; Hinglish stay Roman", () => {
+  const hindi = buildReminder({ scenario: "task_delayed", tier: "bad", character: "male", task: "RAG notes", language: "hindi" });
+  assert.equal(hindi.title, "Cooked Bot देख रहा है।");
+  assert.match(hindi.body, /लार्पिंग है/);
+  assert.match(hindi.body, DEVANAGARI);
+
+  const hinglish = buildReminder({ scenario: "task_delayed", tier: "bad", character: "male", task: "RAG notes", language: "hinglish" });
+  assert.equal(hinglish.title, "Cooked Bot watching.");
+  assert.match(hinglish.body, /larping hai/);
+  assert.doesNotMatch(hinglish.body, DEVANAGARI);
+});
+
+test("hype tone never roasts in any language", () => {
+  const roastWords = /larping|flatline|No excuses|NOW\.|लार्पिंग|बहाने नहीं|Bahane nakko/;
+  const hypeWords = {
+    hyderabadi: /Hau|Tu kar lega|legendary|aura/i,
+    hinglish: /Let's go!|You've got this!|legendary|Aura/i,
+    hindi: /चलो!|तू कर लेगा|लेजेंडरी|ऑरा/,
+    english: /Let's go!|You've got this!|legendary|aura/,
+  };
+  for (const language of LANGS) {
+    for (const scenario of REMINDER_SCENARIOS) {
+      const r = buildReminder({ scenario: scenario.id, tier: "good", character: "female", task: "RAG notes", streak: 3, language });
+      assert.doesNotMatch(r.body, roastWords, `${language}/${scenario.id}`);
+      assert.match(r.body, hypeWords[language], `${language}/${scenario.id}`);
+    }
+  }
+});
+
 test("streak copy includes the streak number, with a fallback for zero", () => {
-  const withStreak = buildReminder({ scenario: "streak_dying", tier: "bad", character: "male", task: "RAG notes", streak: 7 });
-  const noStreak = buildReminder({ scenario: "streak_dying", tier: "bad", character: "male", task: "RAG notes", streak: 0 });
+  const withStreak = buildReminder({
+    scenario: "streak_dying",
+    tier: "bad",
+    character: "male",
+    task: "RAG notes",
+    streak: 7,
+    language: "english",
+  });
+  const noStreak = buildReminder({
+    scenario: "streak_dying",
+    tier: "bad",
+    character: "male",
+    task: "RAG notes",
+    language: "english",
+  });
   assert.match(withStreak.body, /^7-day streak is on life support/);
   assert.match(noStreak.body, /^Your streak is on life support/);
+
+  const hindiStreak = buildReminder({ scenario: "streak_dying", tier: "bad", character: "male", task: "RAG notes", streak: 7, language: "hindi" });
+  assert.match(hindiStreak.body, /^7-दिन का स्ट्रीक वेंटिलेटर/);
+  const hindiNoStreak = buildReminder({ scenario: "streak_dying", tier: "bad", character: "male", task: "RAG notes", language: "hindi" });
+  assert.match(hindiNoStreak.body, /^तेरा स्ट्रीक वेंटिलेटर/);
 });
 
 test("taskLabel cleans raw procrastination sentences", () => {

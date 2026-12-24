@@ -97,7 +97,7 @@ function readInit() {
   const character: Character = urlChar === "female" ? "female" : "male";
   const tabParam = q.get("tab");
   const init = {
-    // Demo seed copy is English, so demo URLs show English selected; normal runs default to Hinglish.
+    // Demo seed copy is English, so demo URLs show English selected; normal runs default to Hyderabadi.
     language: (demo ? "english" : normalizeLanguage(q.get("language") ?? DEFAULT_LANGUAGE)) as Language,
     character,
     roastIntensity: 50,
@@ -301,8 +301,9 @@ export default function App() {
     character: Character;
     activeTask: string;
     streak: number;
-  }>({ settings: reminderSettings, tier, character, activeTask, streak: progress.streak });
-  autoCtxRef.current = { settings: reminderSettings, tier, character, activeTask, streak: progress.streak };
+    language: Language;
+  }>({ settings: reminderSettings, tier, character, activeTask, streak: progress.streak, language });
+  autoCtxRef.current = { settings: reminderSettings, tier, character, activeTask, streak: progress.streak, language };
 
   const deliverReminder = useCallback((reminder: Reminder) => {
     const id = ++toastSeqRef.current;
@@ -331,6 +332,7 @@ export default function App() {
           character: ctx.character,
           task: ctx.activeTask,
           streak: ctx.streak,
+          language: ctx.language,
         }),
       );
       return true;
@@ -549,6 +551,7 @@ export default function App() {
       character,
       task: activeTask.trim() || "RAG notes",
       streak: progress.streak,
+      language,
     });
     const nativeSent = deliverReminder(reminder);
     if (nativeSent) return "Sent: in-app toast + browser notification.";
@@ -586,7 +589,7 @@ export default function App() {
   }
 
   return (
-    <div className="app">
+    <div className={`app tab-${tab}`}>
       {/* ---------- TOP BAR ---------- */}
       <header className="topbar">
         <div className="brand">
@@ -787,7 +790,7 @@ export default function App() {
             <div className="control-row toggle-row">
               <span className="control-label">
                 Swear filter{" "}
-                <b>{swearFilter ? "ON (zero swears)" : "OFF (mild Gen Z swears OK, no slurs/hate)"}</b>
+                <b>{swearFilter ? "ON (zero swears)" : "OFF (mild Gen Z + Hyderabadi gaali OK, no slurs/hate)"}</b>
               </span>
               <button
                 className={`toggle ${swearFilter ? "on" : ""}`}
@@ -852,6 +855,7 @@ export default function App() {
           stateLabel={stateLabel}
           activeTask={activeTask}
           streak={progress.streak}
+          language={language}
           onDemo={sendDemo}
           onResetHistory={resetReminderHistory}
         />
