@@ -70,5 +70,8 @@ def speak(text: str, language_code: str = "en-IN", speaker: Optional[str] = None
         if not audio:
             raise ValueError("empty audio")
         return {"audio_base64": audio, "source": "bulbul:v4-flash"}
-    except Exception:
+    except Exception as exc:
+        import logging
+
+        logging.getLogger("lockin.sarvam").warning("Bulbul TTS failed: %s: %s", type(exc).__name__, str(exc)[:200])
         return {"audio_base64": _tiny_wav_b64(), "source": "mock"}

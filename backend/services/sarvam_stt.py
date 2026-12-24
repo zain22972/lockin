@@ -52,5 +52,8 @@ def transcribe(audio_bytes: bytes, filename: str = "audio.wav", language_code: s
         if not transcript:
             raise ValueError("empty transcript")
         return {"transcript": transcript, "source": "saaras:v4"}
-    except Exception:
+    except Exception as exc:
+        import logging
+
+        logging.getLogger("lockin.sarvam").warning("Saaras STT failed: %s: %s", type(exc).__name__, str(exc)[:200])
         return {"transcript": MOCK_TRANSCRIPT, "source": "mock"}

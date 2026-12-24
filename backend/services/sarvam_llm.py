@@ -9,13 +9,27 @@ Real calls have a 30s timeout and fall back to mock on any error.
 """
 
 import json
+import logging
 import os
 import random
+import re
 from typing import Any, Dict, List, Optional
 
 from backend.bot import bot_score, bot_state, first_step_done
 
 TIMEOUT_SECONDS = 30
+logger = logging.getLogger("lockin.sarvam")
+
+
+def _extract_json(content: str) -> Dict[str, Any]:
+    """Parse model JSON even if wrapped in ```json fences or a preamble."""
+    text = (content or "").strip()
+    text = re.sub(r"^```(?:json)?\s*", "", text)
+    text = re.sub(r"\s*```$", "", text)
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end <= start:
+        raise ValueError(f"no JSON object in response: {text[:120]!r}")
+    return json.loads(text[start : end + 1])
 
 MOCK_ROASTS = {
     "bad": [
@@ -75,9 +89,18 @@ def _build_system_prompt(roast_intensity: int, swear_filter: bool, state: Dict[s
         else "SWEAR FILTER OFF: spicier Gen Z slang allowed, but STILL no profanity, "
         "no slurs, no hate, no harassment, no targeted abuse. "
     )
+    if tier == "good":
+        return (
+            "You are the LOCK IN app coach, a Gen Z productivity bot. "
+            f"You are {name}. The user is on fire (done tasks, streak). "
+            "NEVER criticise, NEVER roast, NEVER mention delays or flaws. "
+            "Only celebrate their wins and hype them up. "
+            f"{filter_rule}"
+            "Also break their next task into 3 small concrete steps, each under 15 words. "
+            'Reply with ONLY valid JSON: {"cheer": "praise under 2 sentences", '
+            '"steps": ["...", "...", "..."]}'
+        )
     tone = {
-        "good": f"You are {name}. The user is on fire (done tasks, streak). Do NOT roast. "
-        "Only hype them up, celebrate, and push one more win.",
         "mid": f"You are {name}. The user is performative — keeps up appearances but isn't fully locked in. "
         "Medium callout: name the fake-busy behavior, then push ONE real step.",
         "bad": f"You are {name}. The user has been delaying and breaking promises. "
@@ -121,22 +144,29 @@ def roast_and_plan(
     if _use_mock():
         result = _mock_response(state)
     else:
-        try:
-            response = _get_client().chat.completions(
-                messages=[
-                    {"role": "system", "content": _build_system_prompt(roast_intensity, swear_filter, state)},
-                    {"role": "user", "content": f"Delayed task: {task}"},
-                ],
-                model="sarvam-105b-conversations",
-                max_tokens=300,
-            )
-            data = json.loads(response.choices[0].message.content)
-            roast = str(data["roast"]).strip()
-            steps: List[str] = [str(s).strip() for s in data["steps"]][:3]
-            if not roast or not steps:
-                raise ValueError("empty roast or steps")
-            result = {"roast": roast, "steps": steps, "source": "sarvam-105b-conversations"}
-        except Exception:
+        result = None
+        text_key = "cheer" if state["tier"] == "good" else "roast"
+        for attempt in (1, 2):
+            try:
+                response = _get_client().chat.completions(
+                    messages=[
+                        {"role": "system", "content": _build_system_prompt(roast_intensity, swear_filter, state)},
+                        {"role": "user", "content": f"Delayed task: {task}"},
+                    ],
+                    model="sarvam-105b-conversations",
+                    max_tokens=500,
+                )
+                data = _extract_json(response.choices[0].message.content)
+                text = str(data[text_key]).strip()
+                steps: List[str] = [str(s).strip() for s in data["steps"]][:3]
+                if not text or not steps:
+                    raise ValueError("empty response text or steps")
+                result = {"roast": text, "steps": steps, "source": "sarvam-105b-conversations"}
+                break
+            except Exception as exc:
+                logger.warning("Sarvam 105B attempt %d failed: %s: %s", attempt, type(exc).__name__, str(exc)[:200])
+        if result is None:
+            logger.warning("Sarvam 105B failed twice; returning mock fallback")
             result = _mock_response(state)
 
     result.update(
