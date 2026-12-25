@@ -17,12 +17,50 @@ from backend.bot import normalize_language
 
 TIMEOUT_SECONDS = 30
 
+# Official Bulbul v4 Flash persona speaker IDs (docs.sarvam.ai text-to-speech voices /
+# best-practices): code-mixed _enhi_ for Hyderabadi & Hinglish, _hi_ for Hindi, _en_ for English.
+SPEAKERS = {
+    "male": {
+        "hyderabadi": "sunny_enhi_customer",
+        "hinglish": "sunny_enhi_customer",
+        "hindi": "shubh_hi_customer",
+        "english": "shubh_en_recovery",
+    },
+    "female": {
+        "hyderabadi": "simran_enhi_customer",
+        "hinglish": "simran_enhi_customer",
+        "hindi": "aparna_hi_customer",
+        "english": "aparna_en_companion",
+    },
+}
+VALID_SPEAKERS = frozenset(code for by_lang in SPEAKERS.values() for code in by_lang.values())
+DEFAULT_SPEAKER = "shubh_enhi_ads"
+
 _client: Optional[Any] = None
 
 
 def bulbul_language_code(language: Optional[str]) -> str:
     """Bulbul locale: Hyderabadi/Hinglish/Hindi -> hi-IN, English -> en-IN."""
     return "en-IN" if normalize_language(language) == "english" else "hi-IN"
+
+
+def speaker_for(character: Optional[str], language: Optional[str]) -> str:
+    """Map bot gender + selected language to a documented Bulbul v4 Flash speaker."""
+    who = "female" if character == "female" else "male"
+    return SPEAKERS[who][normalize_language(language)]
+
+
+def resolve_speaker(
+    speaker: Optional[str], character: Optional[str] = None, language: Optional[str] = None
+) -> str:
+    """Explicit valid speaker wins; otherwise derive from bot gender + language."""
+    if speaker and speaker in VALID_SPEAKERS:
+        return speaker
+    if speaker:
+        raise ValueError(f"unknown Bulbul speaker: {speaker}")
+    if character:
+        return speaker_for(character, language)
+    return DEFAULT_SPEAKER
 
 
 def _use_mock() -> bool:

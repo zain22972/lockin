@@ -17,10 +17,27 @@ FEMALE_STATES = {"good": "Girl Boss", "mid": "Performative Girlie", "bad": "Girl
 LANGUAGES = ("hyderabadi", "hinglish", "hindi", "english")
 DEFAULT_LANGUAGE = "hyderabadi"
 
+# Part 5: voice/persona tiers. Optional fields keep old clients working.
+ROAST_TIERS = ("clean", "mild", "unfiltered")
+DEFAULT_ROAST_TIER = "clean"
+PERSONAS = {
+    "male": "sharp_funny",
+    "female": "supportive_tough_love",
+}
+
 
 def normalize_language(language: Optional[str]) -> str:
     """Fallback to Hyderabadi for missing/unknown values."""
     return language if language in LANGUAGES else DEFAULT_LANGUAGE
+
+
+def normalize_roast_tier(roast_tier: Optional[str]) -> Optional[str]:
+    """Return a valid tier or None so legacy swear_filter behaviour applies."""
+    return roast_tier if roast_tier in ROAST_TIERS else None
+
+
+def persona_for(character: Optional[str]) -> str:
+    return PERSONAS.get(character or "male", PERSONAS["male"])
 
 
 def bot_score(tasks_done: int = 0, tasks_delayed: int = 0, streak: int = 0) -> int:

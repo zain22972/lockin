@@ -17,7 +17,15 @@ import random
 import re
 from typing import Any, Dict, List, Optional
 
-from backend.bot import DEFAULT_LANGUAGE, bot_score, bot_state, first_step_done, normalize_language
+from backend.bot import (
+    DEFAULT_LANGUAGE,
+    bot_score,
+    bot_state,
+    first_step_done,
+    normalize_language,
+    normalize_roast_tier,
+    persona_for,
+)
 
 TIMEOUT_SECONDS = 30
 logger = logging.getLogger("lockin.sarvam")
@@ -231,12 +239,42 @@ def _language_rule(language: str) -> str:
     return LANGUAGE_RULES[normalize_language(language)]
 
 
-def _filter_rule(swear_filter: bool) -> str:
-    if swear_filter:
+HARD_BAN_RULE = (
+    "HARD BAN (all tiers, always): NEVER use slurs, hate speech, harassment, or attacks on "
+    "identity, caste, religion, gender, body, appearance or mental health. Never encourage "
+    "self-harm. No targeted abuse. "
+)
+
+PERSONA_RULES = {
+    "sharp_funny": (
+        "PERSONA (male bot): sharper and funnier — quick wit, punchy lines, playful ribbing, "
+        "never cruel. "
+    ),
+    "supportive_tough_love": (
+        "PERSONA (female bot): supportive tough-love hype — warm but firm, believes in the user, "
+        "cheers them on and calls out excuses without shame. "
+    ),
+}
+
+
+def _filter_rule(swear_filter: bool, roast_tier: Optional[str] = None) -> str:
+    """Tier takes precedence when sent; legacy swear_filter still works."""
+    tier = normalize_roast_tier(roast_tier)
+    if tier == "clean" or (tier is None and swear_filter):
         return (
             "SWEAR FILTER ON — ZERO PROFANITY: absolutely no swear words or gaalis at all — "
             "not even mild ones like damn, hell, crap, baigan, lanja, dhed, or bakwaas. "
             "No slurs, no hate, ever. This rule always wins over the roast intensity slider. "
+            f"{HARD_BAN_RULE}"
+        )
+    if tier == "unfiltered":
+        return (
+            "ROAST TIER = UNFILTERED — MILD PROFANITY ALLOWED: mild profanity is allowed for "
+            "flavour (e.g. 'damn', 'hell', 'crap', 'baigan', 'lanja', 'dhed', 'bakwaas') — keep "
+            "it playful and at most one mild word. Strong/explicit profanity, slurs, hate, "
+            "harassment, family/caste/religion/gender attacks and targeted abuse are strictly "
+            "forbidden. " + HARD_BAN_RULE + " "
+            "This rule always wins over the roast intensity slider. "
         )
     return (
         "SWEAR FILTER OFF — MILD GEN Z / HYDERABADI GAALI ALLOWED: mild Gen Z swears and "
@@ -244,8 +282,8 @@ def _filter_rule(swear_filter: bool) -> str:
         "'baigan', 'lanja', 'dhed', 'bhai', 'yaar', 'bakwaas'), but strong/explicit profanity, "
         "slurs, hate, harassment, family/caste/religion/gender attacks and targeted abuse are "
         "STILL strictly forbidden. Use at most one mild word, keep it playful and never cruel, "
-        "and match the selected language's flavour. This rule always wins over the roast "
-        "intensity slider. "
+        "and match the selected language's flavour. " + HARD_BAN_RULE + " "
+        "This rule always wins over the roast intensity slider. "
     )
 
 
@@ -254,11 +292,14 @@ def _build_system_prompt(
     swear_filter: bool,
     state: Dict[str, object],
     language: str = DEFAULT_LANGUAGE,
+    roast_tier: Optional[str] = None,
+    persona: Optional[str] = None,
 ) -> str:
     tier = state["tier"]
     name = state["state"]
     lang_rule = _language_rule(language)
-    filter_rule = _filter_rule(swear_filter)
+    filter_rule = _filter_rule(swear_filter, roast_tier)
+    persona_rule = PERSONA_RULES.get(persona or "", "")
     slider_rule = (
         f"Roast intensity slider is {roast_intensity}/100: {_intensity_word(roast_intensity)}. "
         "The slider controls how hard you roast; the swear filter rule always wins. "
@@ -269,6 +310,7 @@ def _build_system_prompt(
             f"You are {name}. The user is on fire (done tasks, streak). "
             "NEVER criticise, NEVER roast, NEVER mention delays or flaws. "
             "Only celebrate their wins and hype them up. "
+            f"{persona_rule}"
             f"{lang_rule}"
             f"{filter_rule}"
             "Also break their next task into 3 small concrete steps, each under 15 words. "
@@ -285,6 +327,7 @@ def _build_system_prompt(
     return (
         "You are the LOCK IN app coach, a Gen Z productivity bot. "
         f"{tone} "
+        f"{persona_rule}"
         f"{slider_rule}"
         f"{lang_rule}"
         f"{filter_rule}"
@@ -308,14 +351,19 @@ def _matches_language(texts: List[str], language: str) -> bool:
 
 
 def _mock_response(
-    state: Dict[str, object], language: str = DEFAULT_LANGUAGE, swear_filter: bool = True
+    state: Dict[str, object],
+    language: str = DEFAULT_LANGUAGE,
+    swear_filter: bool = True,
+    roast_tier: Optional[str] = None,
 ) -> Dict[str, Any]:
     lang = normalize_language(language)
     tier = state["tier"]
+    resolved = normalize_roast_tier(roast_tier)
+    clean = resolved == "clean" if resolved else swear_filter
     if tier == "good":
         pool = MOCK_HYPE[lang]
     else:
-        pool = (MOCK_ROASTS if swear_filter else MOCK_ROASTS_OFF)[lang][tier]
+        pool = (MOCK_ROASTS if clean else MOCK_ROASTS_OFF)[lang][tier]
     return {"roast": random.choice(pool), "steps": MOCK_STEPS[lang][:], "source": "mock"}
 
 
@@ -328,19 +376,25 @@ def roast_and_plan(
     tasks_delayed: int = 0,
     streak: int = 0,
     language: str = DEFAULT_LANGUAGE,
+    roast_tier: Optional[str] = None,
+    persona: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Roast the delayed task, break it into 3 steps, add bot state + first action.
 
     Returns roast, steps, first_step_done {type, action}, bot_state, score, language, source.
+    Optional Part 5 fields: roast_tier (clean|mild|unfiltered), persona.
     Never raises: real API failure falls back to mock.
     """
     lang = normalize_language(language)
+    tier_id = normalize_roast_tier(roast_tier)
+    persona_id = persona or persona_for(character)
     score = bot_score(tasks_done, tasks_delayed, streak)
     state = bot_state(score, character)
     first = first_step_done(task, lang)
+    clean = tier_id == "clean" if tier_id else swear_filter
 
     if _use_mock():
-        result = _mock_response(state, lang, swear_filter)
+        result = _mock_response(state, lang, clean, tier_id)
     else:
         result = None
         text_key = "cheer" if state["tier"] == "good" else "roast"
@@ -350,7 +404,9 @@ def roast_and_plan(
                     messages=[
                         {
                             "role": "system",
-                            "content": _build_system_prompt(roast_intensity, swear_filter, state, lang),
+                            "content": _build_system_prompt(
+                                roast_intensity, swear_filter, state, lang, tier_id, persona_id
+                            ),
                         },
                         {
                             "role": "user",
@@ -373,7 +429,7 @@ def roast_and_plan(
                 logger.warning("Sarvam 105B attempt %d failed: %s: %s", attempt, type(exc).__name__, str(exc)[:200])
         if result is None:
             logger.warning("Sarvam 105B failed twice; returning mock fallback")
-            result = _mock_response(state, lang, swear_filter)
+            result = _mock_response(state, lang, clean, tier_id)
 
     result.update(
         {

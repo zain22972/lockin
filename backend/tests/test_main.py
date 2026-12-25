@@ -486,3 +486,146 @@ def test_voice_task_defaults_to_hyderabadi_and_preserves_transcript(monkeypatch)
     assert b["transcript_source"] == "saaras:v4"
     assert b["language"] == "hyderabadi"
     assert not DEVANAGARI.search(b["roast"])
+
+
+# ---------- Part 5: roast tiers, persona, speakers ----------
+
+from backend.bot import normalize_roast_tier, persona_for  # noqa: E402
+from backend.services.sarvam_tts import (  # noqa: E402
+    SPEAKERS,
+    VALID_SPEAKERS,
+    resolve_speaker,
+    speaker_for,
+)
+
+
+def test_roast_tier_mapping_and_legacy_swear_filter():
+    assert normalize_roast_tier("clean") == "clean"
+    assert normalize_roast_tier("mild") == "mild"
+    assert normalize_roast_tier("unfiltered") == "unfiltered"
+    assert normalize_roast_tier("nonsense") is None
+    assert normalize_roast_tier(None) is None
+    assert persona_for("male") == "sharp_funny"
+    assert persona_for("female") == "supportive_tough_love"
+    assert persona_for(None) == "sharp_funny"
+
+    bad = {"state": "Cooked Bot", "tier": "bad"}
+    clean = _build_system_prompt(80, False, bad, "hyderabadi", roast_tier="clean")
+    assert "SWEAR FILTER ON — ZERO PROFANITY" in clean  # tier beats legacy swear_filter=False
+    assert "HARD BAN" in clean and "mental health" in clean
+
+    mild = _build_system_prompt(80, True, bad, "hyderabadi", roast_tier="mild")
+    assert "SWEAR FILTER OFF — MILD GEN Z / HYDERABADI GAALI ALLOWED" in mild
+    assert "mentally" not in mild and "HARD BAN" in mild
+
+    unfiltered = _build_system_prompt(90, True, bad, "english", roast_tier="unfiltered")
+    assert "ROAST TIER = UNFILTERED" in unfiltered
+    assert "mild profanity is allowed" in unfiltered
+    assert "HARD BAN" in unfiltered
+    assert "identity" in unfiltered and "mental health" in unfiltered
+
+
+def test_persona_rules_male_sharp_female_supportive_and_good_tier():
+    bad = {"state": "Cooked Bot", "tier": "bad"}
+    male = _build_system_prompt(60, True, bad, "hyderabadi", persona="sharp_funny")
+    female = _build_system_prompt(60, True, bad, "hyderabadi", persona="supportive_tough_love")
+    assert "sharper and funnier" in male
+    assert "supportive tough-love hype" in female
+    assert "NEVER roast" not in male  # bad tier roasts
+    good = {"state": "Girl Boss", "tier": "good"}
+    hype = _build_system_prompt(60, True, good, "hyderabadi", persona="supportive_tough_love")
+    assert "NEVER roast" in hype and "supportive tough-love hype" in hype
+
+
+def test_task_accepts_roast_tier_persona_and_stays_backward_compatible():
+    r = client.post(
+        "/task",
+        json={
+            "task": "write my essay",
+            "tasks_delayed": 3,
+            "character": "male",
+            "language": "hyderabadi",
+            "roast_tier": "unfiltered",
+            "persona": "sharp_funny",
+        },
+    )
+    assert r.status_code == 200
+    b = r.json()
+    assert b["language"] == "hyderabadi"
+    assert b["roast"] and len(b["steps"]) == 3
+    # unfiltered uses the mild-spice mock pool (contains a mild word)
+    assert any(w in b["roast"].lower() for w in ("baigan", "lanja", "dhed"))
+    # legacy payload without new fields still validates
+    legacy = client.post("/task", json={"task": "write my essay", "tasks_delayed": 3})
+    assert legacy.status_code == 200
+    assert legacy.json()["bot_tier"] == "bad"
+    # unknown tier is rejected by the schema
+    bad = client.post("/task", json={"task": "x", "roast_tier": "nuclear"})
+    assert bad.status_code == 422
+
+
+def test_voice_task_accepts_roast_tier_and_persona_query_params(monkeypatch):
+    monkeypatch.setattr(
+        "backend.main.transcribe",
+        lambda *a, **k: {"transcript": SYNTH_TRANSCRIPT, "source": "saaras:v4"},
+    )
+    r = client.post(
+        "/voice-task",
+        files={"file": ("voice.webm", FAKE_WAV, "audio/webm")},
+        params={"roast_tier": "clean", "persona": "supportive_tough_love", "character": "female"},
+    )
+    assert r.status_code == 200
+    b = r.json()
+    assert b["bot_state"] == "Performative Girlie"  # neutral score 50 -> mid
+    assert b["transcript"] == SYNTH_TRANSCRIPT  # preserved
+    assert not any(w in b["roast"].lower() for w in MILD_SWEARS)
+
+
+def test_speaker_mapping_matches_documented_bulbul_ids():
+    assert speaker_for("male", "hyderabadi") == "sunny_enhi_customer"
+    assert speaker_for("male", "hinglish") == "sunny_enhi_customer"
+    assert speaker_for("female", "hyderabadi") == "simran_enhi_customer"
+    assert speaker_for("female", "hinglish") == "simran_enhi_customer"
+    assert speaker_for("male", "hindi") == "shubh_hi_customer"
+    assert speaker_for("female", "hindi") == "aparna_hi_customer"
+    assert speaker_for("male", "english") == "shubh_en_recovery"
+    assert speaker_for("female", "english") == "aparna_en_companion"
+    for who in ("male", "female"):
+        for code in SPEAKERS[who].values():
+            assert code in VALID_SPEAKERS
+            assert code == code.lower()
+    assert resolve_speaker(None, None, None) == "shubh_enhi_ads"
+    assert resolve_speaker("simran_enhi_customer", "male", "english") == "simran_enhi_customer"
+    try:
+        resolve_speaker("not_a_real_speaker", "male", "hyderabadi")
+        assert False, "unknown speaker must raise"
+    except ValueError:
+        pass
+
+
+def test_roast_voice_derives_speaker_from_character_language_and_rejects_unknown():
+    r = client.post(
+        "/roast-voice",
+        json={"text": "Lock in bhai", "language": "hyderabadi", "character": "female", "persona": "supportive_tough_love", "roast_tier": "clean"},
+    )
+    assert r.status_code == 200
+    b = r.json()
+    assert b["language_code"] == "hi-IN"
+    assert b["speaker"] == "simran_enhi_customer"
+    assert b["source"] == "mock"
+
+    r2 = client.post(
+        "/roast-voice",
+        json={"text": "Lock in", "language": "english", "character": "male"},
+    )
+    assert r2.json()["language_code"] == "en-IN"
+    assert r2.json()["speaker"] == "shubh_en_recovery"
+
+    explicit = client.post(
+        "/roast-voice",
+        json={"text": "x", "speaker": "sunny_enhi_customer", "character": "female", "language": "hyderabadi"},
+    )
+    assert explicit.json()["speaker"] == "sunny_enhi_customer"
+
+    bad = client.post("/roast-voice", json={"text": "x", "speaker": "ghost_voice"})
+    assert bad.status_code == 422

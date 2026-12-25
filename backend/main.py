@@ -7,7 +7,7 @@ import os
 from typing import List, Literal, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Query, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -15,9 +15,10 @@ load_dotenv()  # loads .env; never overrides real env vars
 
 from backend.services.sarvam_llm import roast_and_plan
 from backend.services.sarvam_stt import transcribe
-from backend.services.sarvam_tts import bulbul_language_code, speak
+from backend.services.sarvam_tts import bulbul_language_code, resolve_speaker, speak
 
 Language = Literal["hyderabadi", "hinglish", "hindi", "english"]
+RoastTier = Literal["clean", "mild", "unfiltered"]
 DEFAULT_CORS_ORIGINS = (
     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"
 )
@@ -52,6 +53,9 @@ class TaskRequest(BaseModel):
     tasks_delayed: int = Field(default=0, ge=0)
     streak: int = Field(default=0, ge=0)
     language: Language = "hyderabadi"  # default Hyderabadi (Roman slang)
+    # Part 5 (optional, backward compatible): clean | mild | unfiltered overrides swear_filter
+    roast_tier: Optional[RoastTier] = None
+    persona: Optional[str] = None
 
 
 class TaskResponse(BaseModel):
@@ -76,12 +80,16 @@ class RoastVoiceRequest(BaseModel):
     language: Language = "hyderabadi"
     language_code: Optional[str] = None  # optional explicit Bulbul override
     speaker: Optional[str] = None
+    character: Optional[Literal["male", "female"]] = None  # optional: derive matching speaker
+    persona: Optional[str] = None
+    roast_tier: Optional[RoastTier] = None
 
 
 class RoastVoiceResponse(BaseModel):
     audio_base64: str
     source: str
     language_code: str
+    speaker: Optional[str] = None
 
 
 # ---------- endpoints ----------
@@ -104,6 +112,8 @@ def create_task(payload: TaskRequest) -> dict:
         tasks_delayed=payload.tasks_delayed,
         streak=payload.streak,
         language=payload.language,
+        roast_tier=payload.roast_tier,
+        persona=payload.persona,
     )
 
 
@@ -117,6 +127,8 @@ def create_voice_task(
     tasks_delayed: int = Query(default=0, ge=0),
     streak: int = Query(default=0, ge=0),
     language: Language = Query(default="hyderabadi"),
+    roast_tier: Optional[RoastTier] = Query(default=None),
+    persona: Optional[str] = Query(default=None),
 ) -> dict:
     """Voice in (Saaras STT, transcript preserved as spoken) -> roast + plan (Sarvam 105B)."""
     audio = file.file.read()
@@ -130,6 +142,8 @@ def create_voice_task(
         tasks_delayed=tasks_delayed,
         streak=streak,
         language=language,
+        roast_tier=roast_tier,
+        persona=persona,
     )
     result["transcript"] = stt["transcript"]
     result["transcript_source"] = stt["source"]
@@ -140,4 +154,10 @@ def create_voice_task(
 def roast_voice(payload: RoastVoiceRequest) -> dict:
     """Coach text -> spoken audio, base64 WAV (Bulbul TTS). Hyderabadi/Hinglish/Hindi = hi-IN, English = en-IN."""
     code = payload.language_code or bulbul_language_code(payload.language)
-    return speak(text=payload.text, language_code=code, speaker=payload.speaker)
+    try:
+        speaker = resolve_speaker(payload.speaker, payload.character, payload.language)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    result = speak(text=payload.text, language_code=code, speaker=speaker)
+    result["speaker"] = speaker
+    return result
