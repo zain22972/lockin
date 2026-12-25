@@ -314,6 +314,9 @@ def _cooking_plan_details(utterance: str, minutes: int) -> Dict[str, Any]:
     prep_mins = max(5, round(minutes * 0.25))
     cook_mins = max(10, round(minutes * 0.55))
     finish_mins = max(5, minutes - prep_mins - cook_mins)
+    subject = _extract_user_subject(utterance) or utterance.strip().rstrip(".!?")[:54]
+    mentioned = _extract_mentioned_extras(utterance)
+    extra_note = f" (with {', '.join(mentioned)})" if mentioned else ""
 
     if "biryani" in low:
         protein = "Paneer / Veg" if ("paneer" in low or "veg" in low) else "Chicken"
@@ -333,9 +336,10 @@ def _cooking_plan_details(utterance: str, minutes: int) -> Dict[str, Any]:
         }
     if "paneer" in low:
         return {
-            "title": f"Quick Paneer Curry / Tikka — {minutes} Min Plan",
+            "title": f"{subject.title()} — {minutes} Min Plan",
             "prep_items": [
                 "200g paneer cubes + 2 tomatoes + 1 onion + ginger-garlic paste",
+                *([f"Your requested add-ins: {', '.join(mentioned)}"] if mentioned else []),
                 "Butter/oil, cumin, haldi, red chilli powder, garam masala, kasuri methi",
                 "Pan/kadhai, chopping board, knife & spatula",
             ],
@@ -345,18 +349,33 @@ def _cooking_plan_details(utterance: str, minutes: int) -> Dict[str, Any]:
                 f"Simmer & serve ({finish_mins}m): finish with butter/kasuri methi, taste for salt, plate hot & rinse pan.",
             ],
         }
-    if "pasta" in low or "noodle" in low or "maggi" in low:
-        dish = "Pasta" if "pasta" in low else "Loaded Noodles"
+    if any(k in low for k in ("maggi", "noodle", "ramen")):
+        extra_line = f"Your add-ins: {', '.join(mentioned)}" if mentioned else "Chopped onion, green chilli, peas/egg or cheese slice"
         return {
-            "title": f"{dish} — {minutes} Min Kitchen Sprint",
+            "title": f"{subject.title()} — {minutes} Min Plan",
             "prep_items": [
-                f"{dish} pack + salted water pot ready to boil",
-                "Garlic, onion, veggies (bell pepper/corn/spinach) + sauce/seasoning",
+                "1-2 packs noodles/Maggi + tastemaker sachet + 1.5 cups water",
+                extra_line,
+                "Small saucepan, fork/tongs & serving bowl ready",
+            ],
+            "steps": [
+                f"Prep & boil ({prep_mins}m): chop add-ins{extra_note} for {subject} and bring water/oil up to heat.",
+                f"Cook & season ({cook_mins}m): saute aromatics{extra_note}, drop in noodles + masala, and stir until glossy.",
+                f"Plate & reset ({finish_mins}m): finish {subject} hot, plate up, and rinse the pan.",
+            ],
+        }
+    if "pasta" in low:
+        extra_line = f"Your pasta add-ins: {', '.join(mentioned)}" if mentioned else "Garlic, onion, veggies (bell pepper/corn/spinach) + sauce/seasoning"
+        return {
+            "title": f"{subject.title()} — {minutes} Min Kitchen Sprint",
+            "prep_items": [
+                "Pasta pack + salted water pot ready to boil",
+                extra_line,
                 "Olive oil/butter, chilli flakes, cheese or herbs to finish",
             ],
             "steps": [
-                f"Boil & chop ({prep_mins}m): put salted water on high heat immediately; dice garlic and veggies while it heats.",
-                f"Sauce & toss ({cook_mins}m): cook {dish.lower()} al dente, saute garlic + veggies in pan, fold in sauce & splash of pasta water.",
+                f"Boil & chop ({prep_mins}m): put salted water on high heat immediately; dice garlic and veggies{extra_note} while it heats.",
+                f"Sauce & toss ({cook_mins}m): cook {subject} al dente, saute aromatics in pan, fold in sauce & splash of pasta water.",
                 f"Plate & reset ({finish_mins}m): top with cheese/herbs, serve hot, and soak the pot before eating.",
             ],
         }
@@ -389,23 +408,6 @@ def _cooking_plan_details(utterance: str, minutes: int) -> Dict[str, Any]:
             ],
         }
 
-    subject = _extract_user_subject(utterance) or utterance.strip().rstrip(".!?")[:54]
-    mentioned = _extract_mentioned_extras(utterance)
-    if any(k in low for k in ("maggi", "noodle", "ramen")):
-        extra_line = f"Your add-ins: {', '.join(mentioned)}" if mentioned else "Chopped onion, green chilli, peas/egg or cheese slice"
-        return {
-            "title": f"{subject.title()} — {minutes} Min Plan",
-            "prep_items": [
-                "1-2 packs noodles/Maggi + tastemaker sachet + 1.5 cups water",
-                extra_line,
-                "Small saucepan, fork/tongs & serving bowl ready",
-            ],
-            "steps": [
-                f"Prep & boil ({prep_mins}m): chop add-ins for {subject} and bring water/oil up to heat.",
-                f"Cook & season ({cook_mins}m): saute aromatics/add-ins, drop in noodles + masala, and stir until glossy.",
-                f"Plate & reset ({finish_mins}m): finish with butter/cheese/coriander, serve hot, and rinse the pan.",
-            ],
-        }
     if any(k in low for k in ("dal", "khichdi", "sambar", "rajma", "chole", "curry")):
         extra_line = f"Requested items: {', '.join(mentioned)}" if mentioned else "1 onion, 2 tomatoes, garlic, cumin seeds, turmeric & chilli powder"
         return {
