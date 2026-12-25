@@ -180,6 +180,8 @@ function sanitizeCard(raw: unknown): Card | null {
   if (typeof raw.seriesNumber === "number" && Number.isInteger(raw.seriesNumber) && raw.seriesNumber > 0) {
     card.seriesNumber = raw.seriesNumber;
   }
+  if (raw.series === 1 || raw.series === 2) card.series = raw.series;
+  if (typeof raw.emblem === "string" && raw.emblem) card.emblem = raw.emblem.slice(0, 12);
   if (typeof raw.tagline === "string" && raw.tagline) card.tagline = raw.tagline.slice(0, 180);
   if (typeof raw.unlockHint === "string" && raw.unlockHint) card.unlockHint = raw.unlockHint.slice(0, 140);
   if (typeof raw.eventType === "string" && raw.eventType) card.eventType = raw.eventType.slice(0, 64);

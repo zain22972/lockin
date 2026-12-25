@@ -37,9 +37,11 @@ export function CardView({
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50 });
   const tpl = findCatalogTemplate(card);
   const seriesNum = card.seriesNumber ?? tpl?.seriesNumber;
+  const series = card.series ?? tpl?.series ?? 1;
+  const emblem = card.emblem ?? tpl?.emblem;
   const tagline = card.tagline ?? tpl?.tagline;
   const unlockHint = card.unlockHint ?? tpl?.unlockHint;
-  const serialLabel = seriesNum ? `#${String(seriesNum).padStart(2, "0")}/${CATALOG_SIZE}` : "S1";
+  const serialLabel = seriesNum ? `S${series} #${String(seriesNum).padStart(2, "0")}/${CATALOG_SIZE}` : `S${series}`;
 
   function handleMove(e: MouseEvent<HTMLDivElement>) {
     if (!interactive || locked) return;
@@ -88,12 +90,17 @@ export function CardView({
 
       <div className="card-art">
         <span className="card-serial">{serialLabel}</span>
+        {emblem && !locked && (
+          <span className="card-emblem" aria-hidden="true">
+            {emblem}
+          </span>
+        )}
         {ownedCount !== undefined && ownedCount > 1 && !locked && (
           <span className="card-dup-badge" aria-label={`${ownedCount} copies owned`}>
             ×{ownedCount}
           </span>
         )}
-        <Mascot tier={card.tier} character={card.character} animation="idle" />
+        <Mascot tier={card.tier} character={card.character} customization={tpl?.look} animation="idle" />
         {locked && (
           <div className="card-lock-overlay" aria-hidden="true">
             <span>🔒</span>

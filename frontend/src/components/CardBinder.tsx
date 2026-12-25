@@ -4,6 +4,7 @@ import {
   cardFromTemplate,
   filterCards,
   getCollectionStats,
+  type CardSeries,
   type CardSortMode,
 } from "../lib/cards";
 import { RARITY_ORDER } from "../lib/config";
@@ -14,22 +15,46 @@ type BinderView = "binder" | "codex";
 
 interface CardBinderProps {
   cards: readonly Card[];
-  onInspect: (card: Card) => void;
+  onInspect: (card: Card, opts?: { locked?: boolean }) => void;
+  starterClaimed?: boolean;
+  onClaimStarterPack?: () => void;
 }
 
-export function CardBinder({ cards, onInspect }: CardBinderProps) {
+export function CardBinder({
+  cards,
+  onInspect,
+  starterClaimed = false,
+  onClaimStarterPack,
+}: CardBinderProps) {
   const [view, setView] = useState<BinderView>("binder");
   const [rarityFilter, setRarityFilter] = useState<Rarity | "all">("all");
+  const [seriesFilter, setSeriesFilter] = useState<CardSeries | "all">("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [sort, setSort] = useState<CardSortMode>("newest");
 
   const stats = useMemo(() => getCollectionStats(cards), [cards]);
   const visibleCards = useMemo(
-    () => filterCards(cards, { rarity: rarityFilter, sort }),
-    [cards, rarityFilter, sort],
+    () =>
+      filterCards(cards, {
+        rarity: rarityFilter,
+        series: seriesFilter,
+        query: searchQuery,
+        sort,
+      }),
+    [cards, rarityFilter, seriesFilter, searchQuery, sort],
   );
 
   const codexEntries = useMemo(() => {
-    return CARD_CATALOG.filter((tpl) => rarityFilter === "all" || tpl.baseRarity === rarityFilter).map((tpl) => {
+    const q = searchQuery.trim().toLowerCase();
+    return CARD_CATALOG.filter((tpl) => {
+      if (rarityFilter !== "all" && tpl.baseRarity !== rarityFilter) return false;
+      if (seriesFilter !== "all" && tpl.series !== seriesFilter) return false;
+      if (q) {
+        const hay = [tpl.name, tpl.type, ...tpl.moves, tpl.tagline, tpl.unlockHint].join(" ").toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).map((tpl) => {
       const ownedMatches = cards.filter(
         (c) => c.catalogId === tpl.catalogId || (c.name === tpl.name && c.character === tpl.character),
       );
@@ -41,16 +66,16 @@ export function CardBinder({ cards, onInspect }: CardBinderProps) {
         locked: ownedMatches.length === 0,
       };
     });
-  }, [cards, rarityFilter]);
+  }, [cards, rarityFilter, seriesFilter, searchQuery]);
 
   return (
     <section className="panel binder-panel" data-testid="card-binder">
       <div className="binder-header">
         <div>
-          <h2 className="section-title">CARD BINDER</h2>
+          <h2 className="section-title">CARD BINDER &amp; AVAILABLE CARDS</h2>
           <p className="binder-sub">
-            Series 1 · <b>{stats.uniqueOwned}</b>/{stats.catalogTotal} unique collected ({stats.completionPct}%) ·{" "}
-            {stats.totalOwned} total pull{stats.totalOwned === 1 ? "" : "s"}
+            Series 1 &amp; 2 · <b>{stats.uniqueOwned}</b>/{stats.catalogTotal} unique collected ({stats.completionPct}
+            %) · {stats.totalOwned} total pull{stats.totalOwned === 1 ? "" : "s"}
           </p>
         </div>
         <div className="binder-mode-switch" role="group" aria-label="Binder display mode">
@@ -68,14 +93,39 @@ export function CardBinder({ cards, onInspect }: CardBinderProps) {
             aria-pressed={view === "codex"}
             onClick={() => setView("codex")}
           >
-            Codex ({stats.catalogTotal})
+            Available ({stats.catalogTotal})
           </button>
         </div>
       </div>
 
+      {!starterClaimed && onClaimStarterPack && (
+        <div className="starter-pack-banner" data-testid="starter-pack-banner">
+          <div>
+            <div className="starter-pack-title">🎁 FREE STARTER PACK READY</div>
+            <p className="muted">Crack open your first collectible card right now and kick off your 30-card binder.</p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-gold"
+            onClick={onClaimStarterPack}
+            data-testid="claim-starter-pack"
+          >
+            ✨ Claim Free Pack
+          </button>
+        </div>
+      )}
+
       <div className="collection-progress" aria-label={`Collection progress ${stats.completionPct}%`}>
         <div className="collection-bar">
           <div className="collection-bar-fill" style={{ width: `${stats.completionPct}%` }} />
+        </div>
+        <div className="series-progress-row">
+          <span className="series-pill">
+            Series 1 (Core &amp; Focus): <b>{stats.bySeries[1].unique}</b>/{stats.bySeries[1].total}
+          </span>
+          <span className="series-pill series-pill-s2">
+            Series 2 (Squad &amp; Kitchen): <b>{stats.bySeries[2].unique}</b>/{stats.bySeries[2].total}
+          </span>
         </div>
         <div className="rarity-counts">
           {RARITY_ORDER.map((r) => (
@@ -84,6 +134,45 @@ export function CardBinder({ cards, onInspect }: CardBinderProps) {
             </span>
           ))}
         </div>
+      </div>
+
+      <div className="binder-controls">
+        <div className="series-filters" role="group" aria-label="Filter cards by series">
+          <button
+            type="button"
+            className={`filter-chip ${seriesFilter === "all" ? "active" : ""}`}
+            aria-pressed={seriesFilter === "all"}
+            onClick={() => setSeriesFilter("all")}
+          >
+            All ({stats.catalogTotal})
+          </button>
+          <button
+            type="button"
+            className={`filter-chip ${seriesFilter === 1 ? "active" : ""}`}
+            aria-pressed={seriesFilter === 1}
+            onClick={() => setSeriesFilter(1)}
+          >
+            Series 1 ({stats.bySeries[1].total})
+          </button>
+          <button
+            type="button"
+            className={`filter-chip ${seriesFilter === 2 ? "active" : ""}`}
+            aria-pressed={seriesFilter === 2}
+            onClick={() => setSeriesFilter(2)}
+          >
+            Series 2 · Squad &amp; Kitchen ({stats.bySeries[2].total})
+          </button>
+        </div>
+
+        <input
+          type="search"
+          className="binder-search"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search cards, types, moves or unlock hints…"
+          aria-label="Search collectible cards"
+          data-testid="binder-search"
+        />
       </div>
 
       <div className="binder-toolbar">
@@ -132,18 +221,33 @@ export function CardBinder({ cards, onInspect }: CardBinderProps) {
             <div className="empty-emoji">🃏</div>
             <p className="empty-title">No cards in your binder yet.</p>
             <p className="muted">
-              Finish a Lock In timer, pass a Teach Back, clear a 3-step checklist, win a Boss Fight or survive a
-              check-in to pull from the 18-card Series 1 set.
+              Claim your free starter pack, finish a Lock In timer, pass a Teach Back, clear a checklist, or finish a
+              Co-op Squad session to pull from all 30 Series 1 &amp; 2 cards.
             </p>
-            <button type="button" className="btn btn-neon empty-cta" onClick={() => setView("codex")}>
-              Browse 18-Card Codex →
-            </button>
+            <div className="empty-actions">
+              {!starterClaimed && onClaimStarterPack && (
+                <button type="button" className="btn btn-gold empty-cta" onClick={onClaimStarterPack}>
+                  🎁 Claim Free Starter Pack
+                </button>
+              )}
+              <button type="button" className="btn btn-neon empty-cta" onClick={() => setView("codex")}>
+                Browse All 30 Available Cards →
+              </button>
+            </div>
           </div>
         ) : visibleCards.length === 0 ? (
           <div className="empty-state">
-            <p className="empty-title">No {rarityFilter} cards pulled yet.</p>
-            <button type="button" className="btn btn-ghost" onClick={() => setRarityFilter("all")}>
-              Show all cards
+            <p className="empty-title">No cards match your current filters.</p>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                setRarityFilter("all");
+                setSeriesFilter("all");
+                setSearchQuery("");
+              }}
+            >
+              Reset filters
             </button>
           </div>
         ) : (
@@ -161,13 +265,34 @@ export function CardBinder({ cards, onInspect }: CardBinderProps) {
             ))}
           </div>
         )
+      ) : codexEntries.length === 0 ? (
+        <div className="empty-state">
+          <p className="empty-title">No available cards match “{searchQuery}”.</p>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => {
+              setRarityFilter("all");
+              setSeriesFilter("all");
+              setSearchQuery("");
+            }}
+          >
+            Show all 30 cards
+          </button>
+        </div>
       ) : (
         <div className="binder-grid codex-grid" data-testid="codex-grid">
           {codexEntries.map(({ template, ownedCount, card, locked }) =>
             locked ? (
-              <div key={template.catalogId} className="codex-slot" aria-label={`Locked card #${template.seriesNumber}`}>
+              <button
+                key={template.catalogId}
+                type="button"
+                className="codex-slot codex-slot-locked"
+                onClick={() => onInspect(card, { locked: true })}
+                aria-label={`View unlock hint for locked card #${template.seriesNumber} ${template.name}`}
+              >
                 <CardView card={card} small locked />
-              </div>
+              </button>
             ) : (
               <button
                 key={template.catalogId}

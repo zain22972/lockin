@@ -54,7 +54,8 @@ export type CardDropEventType =
   | "teach_back_pass"
   | "streak_milestone"
   | "checkin_answered"
-  | "boss_fight_revision_complete";
+  | "boss_fight_revision_complete"
+  | "coop_session";
 
 export const STREAK_MILESTONE_EVERY = 3;
 
@@ -64,6 +65,7 @@ export const CARD_RULES: Record<CardDropEventType, Record<Rarity, number>> = {
   streak_milestone: { Common: 0, Rare: 30, Epic: 45, Legendary: 25 },
   checkin_answered: { Common: 75, Rare: 20, Epic: 4, Legendary: 1 },
   boss_fight_revision_complete: { Common: 20, Rare: 40, Epic: 30, Legendary: 10 },
+  coop_session: { Common: 15, Rare: 40, Epic: 35, Legendary: 10 },
 };
 
 export const RARITY_ORDER: readonly Rarity[] = ["Common", "Rare", "Epic", "Legendary"];
