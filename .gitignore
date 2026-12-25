@@ -5,3 +5,7 @@ __pycache__/
 node_modules/
 .pytest_cache/
 dist/
+
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
