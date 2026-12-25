@@ -14,6 +14,8 @@ Name the task you've been delaying — by voice or text — → light Gen Z roas
 | **Sarvam 105B** (Token Factory) | `sarvam-105b-conversations` | `/v1/chat/completions` | ✅ **Live** — bot-state-aware roast + plan JSON | `backend/services/sarvam_llm.py` |
 | **Saaras STT** | `saaras:v4` | `/speech-to-text` | ✅ **Live** — voice in, auto-detect Hinglish/Hindi/English | `backend/services/sarvam_stt.py` |
 | **Bulbul TTS** | `bulbul:v4-flash` | `/text-to-speech` | ✅ **Live** — coach voice out, base64 WAV (`hi-IN` for Hyderabadi/Hinglish/Hindi, `en-IN` for English) | `backend/services/sarvam_tts.py` |
+| **Sarvam Document AI** (Sarvam Vision) | `sarvam-vision-v1` | `/doc-ai/v1/job/parse`, `/status`, `/results` | 🧪 **Skeleton (mock-ready)** — study notes / PDF parse → Lock In task | `backend/services/sarvam_doc_ai.py`, `backend/routes/sarvam_labs.py` |
+| **Sarvam Voice Agents** (Samvaad) | `saaras:v4` + `sarvam-105b-conversations` + `bulbul:v4-flash` | `https://apps.sarvam.ai/api/*` + `sarvam-conv-ai-sdk` | 🧪 **Skeleton (mock-ready)** — accountability caller blueprint & headless session config | `backend/services/sarvam_agent.py`, `backend/routes/sarvam_labs.py` |
 
 Verified live: Bulbul spoke *"No larping. Lock in. 25 minutes. Start now."* → Saaras transcribed it back word-perfect. Every adapter has mock fallback + 30s timeout and never raises.
 
@@ -91,7 +93,7 @@ curl -X POST http://127.0.0.1:8000/roast-voice -H "Content-Type: application/jso
 
 ## Frontend (React + Vite + TS)
 
-Mobile-first dark-neon Gen Z single page: **LOCK IN** header, hero mascot with speech-bubble roast/cheer, chat-style task composer + big mic button, tabs **🔒 Lock In · 🃏 Cards · 🔔 Roasts · 📊 Stats**.
+Mobile-first dark-neon Gen Z single page: **LOCK IN** header, hero mascot with speech-bubble roast/cheer, chat-style task composer + quick-start task chips + big mic button, tabs **🔒 Lock In · 🃏 Cards · 🧪 Labs · 🔔 Roasts · 📊 Stats**.
 
 - Controls live in the **Customize drawer** (header button): language (Hyderabadi default · Hinglish · हिंदी · English), character male/female, roast tier, roast slider 0–100, theme, per-bot wardrobe, check-in interval and voice preview.
 - Result: 3-step checklist, **FIRST STEP — DO THIS RIGHT NOW** box with task type, ▶ **Play roast voice** (Bulbul base64 WAV, locale follows language).
@@ -105,7 +107,9 @@ Mobile-first dark-neon Gen Z single page: **LOCK IN** header, hero mascot with s
 | **Locked In Bot / Girl Boss** | Sharp suit, confident grin, gold-framed sunglasses | Gold/green rays + particles | High aura | Epic (Legendary on streak) |
 
 - Collection binder, pack-open reveal with glow by rarity, share buttons (Copy / WhatsApp / X / LinkedIn), copy with `@SarvamAI` + `@SarvamForDevs`.
-- Progress (aura, streak, sessions, cards) persists in `localStorage`. URL demo params: `?demo=cooked`, `?demo=performative`, `?demo=locked`, `?character=female`, `?language=hyderabadi|hinglish|hindi|english`, `?seed=1`, `?tab=cards` or `?tab=roasts`.
+- **Series 1 Card Binder & 18-Card Codex** (`lib/cards.ts`, `components/CardBinder.tsx`, `components/CardView.tsx`): 6 core evolution cards (`#01`–`#06`) + 12 specialty archetype cards (`#07`–`#18`, including *Doomscroll Gremlin*, *Kal Se Pakka*, *2AM Panic Sprinter*, *Aesthetic Notion Queen*, *Lo-Fi Pretender*, *Check-In Survivor*, *Feynman Sensei*, *Syllabus Slayer*, *Boss Fight Victor*, *Streak Architect*, *Monk Mode Sovereign*, *Main Character Arc*). Includes completion progress bar, rarity filter chips, sorting (Newest / Rarity / HP / Series #), locked Codex silhouettes with unlock hints, holographic foil sheen, interactive 3D inspect tilt, and share buttons (Copy / WhatsApp / X / LinkedIn).
+- **Sarvam Labs tab** (`components/SarvamLabsPanel.tsx`): interactive mock-ready workspace for the **Sarvam Document AI** skeleton (upload PDF/image/DOCX or sample syllabus → parse → 1-click **Send to Lock In**) and **Sarvam Voice Agents (Samvaad)** skeleton (readiness status, tailored agent blueprint, `sarvam-conv-ai-sdk` Python snippet, and simulated call preview).
+- Progress (aura, streak, sessions, cards) persists in `localStorage`. URL demo params: `?demo=cooked`, `?demo=performative`, `?demo=locked`, `?character=female`, `?language=hyderabadi|hinglish|hindi|english`, `?seed=1`, `?tab=cards`, `?tab=labs`, or `?tab=roasts`.
 
 ### 🌐 Language + roast tiers
 
