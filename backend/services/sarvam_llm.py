@@ -208,22 +208,25 @@ LANGUAGE_RULES = {
     ),
 }
 
+from backend.services.sarvam_auth import get_request_sarvam_key, is_mock_mode, resolve_sarvam_api_key
+
 _client: Optional[Any] = None
 
 
 def _use_mock() -> bool:
-    return os.environ.get("USE_MOCK_SARVAM", "").lower() in ("1", "true", "yes") or not os.environ.get(
-        "SARVAM_API_KEY"
-    )
+    return is_mock_mode()
 
 
 def _get_client() -> Any:
     """Lazy singleton with explicit timeout (AGENTS.md: timeout on every Sarvam call)."""
+    from sarvamai import SarvamAI
+
+    req_key = get_request_sarvam_key()
+    if req_key:
+        return SarvamAI(api_subscription_key=req_key, timeout=TIMEOUT_SECONDS)
     global _client
     if _client is None:
-        from sarvamai import SarvamAI
-
-        _client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=TIMEOUT_SECONDS)
+        _client = SarvamAI(api_subscription_key=resolve_sarvam_api_key(), timeout=TIMEOUT_SECONDS)
     return _client
 
 
@@ -355,6 +358,8 @@ def _mock_response(
     language: str = DEFAULT_LANGUAGE,
     swear_filter: bool = True,
     roast_tier: Optional[str] = None,
+    task: str = "",
+    task_type: str = "",
 ) -> Dict[str, Any]:
     lang = normalize_language(language)
     tier = state["tier"]
@@ -364,7 +369,64 @@ def _mock_response(
         pool = MOCK_HYPE[lang]
     else:
         pool = (MOCK_ROASTS if clean else MOCK_ROASTS_OFF)[lang][tier]
-    return {"roast": random.choice(pool), "steps": MOCK_STEPS[lang][:], "source": "mock"}
+    steps = _task_aware_mock_steps(task, task_type, lang)
+    return {"roast": random.choice(pool), "steps": steps, "source": "mock"}
+
+
+def _task_aware_mock_steps(task: str, task_type: str, lang: str) -> List[str]:
+    """Build 3 localized mock steps grounded in the user's actual task while preserving script rules."""
+    raw = re.sub(r"\s+", " ", (task or "").strip()).rstrip(".!?")
+    if not raw:
+        return MOCK_STEPS[lang][:]
+    # For Hindi output, avoid injecting arbitrary Latin words; keep clean Devanagari steps.
+    topic = raw[:48]
+    if lang == "hindi":
+        if task_type == "cooking":
+            return [
+                "रसोई का काउंटर साफ़ करो और सारी सामग्री व बर्तन बाहर निकाल लो",
+                "मध्यम आंच पर पैन गर्म करो और मुख्य डिश बिना फ़ोन देखे पकाओ",
+                "नमक-मसाला चखो, प्लेट में निकालो और तुरंत बर्तन भिगो दो",
+            ]
+        return MOCK_STEPS["hindi"][:]
+    # Strip any Devanagari from Roman-script modes so script guard always holds.
+    topic_roman = DEVANAGARI_RE.sub("", topic).strip()
+    if not topic_roman:
+        return MOCK_STEPS[lang][:]
+    if task_type == "cooking":
+        if lang == "hyderabadi":
+            return [
+                f"'{topic_roman}' ke saare ingredients aur bartan counter pe nikaal le",
+                f"Phone side rakh ke '{topic_roman}' medium flame pe step-by-step paka",
+                "Namak-masala check kar, plate kar aur kitchen clean kar de",
+            ]
+        if lang == "hinglish":
+            return [
+                f"'{topic_roman}' ke saare ingredients aur pan ready kar le",
+                f"Phone door rakh aur '{topic_roman}' focus ke saath cook kar",
+                "Taste check kar, serve kar aur counter clean kar",
+            ]
+        return [
+            f"Lay out all ingredients and cookware for '{topic_roman}'",
+            f"Keep phone away and cook '{topic_roman}' on steady heat",
+            "Taste, plate up, and soak the pans right away",
+        ]
+    if lang == "hyderabadi":
+        return [
+            f"Phone side rakh aur '{topic_roman}' ka pehla chhota hissa khol",
+            f"25 minute bina scroll kiye '{topic_roman}' pe solid kaam kar",
+            f"'{topic_roman}' ka result check kar aur next step likh le",
+        ]
+    if lang == "hinglish":
+        return [
+            f"Phone door rakh aur '{topic_roman}' ka pehla concrete step khol",
+            f"25-minute timer pe '{topic_roman}' bina distraction complete kar",
+            f"'{topic_roman}' review kar aur 3 key takeaways note kar",
+        ]
+    return [
+        f"Put phone away and open the exact workspace for '{topic_roman}'",
+        f"Work straight on '{topic_roman}' for 25 focused minutes without tab-hopping",
+        f"Verify what you finished on '{topic_roman}' and log your win",
+    ]
 
 
 def roast_and_plan(
@@ -394,7 +456,7 @@ def roast_and_plan(
     clean = tier_id == "clean" if tier_id else swear_filter
 
     if _use_mock():
-        result = _mock_response(state, lang, clean, tier_id)
+        result = _mock_response(state, lang, clean, tier_id, task=task, task_type=first["type"])
     else:
         result = None
         text_key = "cheer" if state["tier"] == "good" else "roast"
@@ -429,7 +491,7 @@ def roast_and_plan(
                 logger.warning("Sarvam 105B attempt %d failed: %s: %s", attempt, type(exc).__name__, str(exc)[:200])
         if result is None:
             logger.warning("Sarvam 105B failed twice; returning mock fallback")
-            result = _mock_response(state, lang, clean, tier_id)
+            result = _mock_response(state, lang, clean, tier_id, task=task, task_type=first["type"])
 
     result.update(
         {

@@ -24,10 +24,12 @@ import json
 import logging
 import os
 import re
+import time
 import uuid
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, Iterator, List, Literal, Optional
 
 from backend.bot import first_step_done, normalize_language
+from backend.services.sarvam_auth import is_mock_mode, resolve_sarvam_api_key
 from backend.services.sarvam_tts import bulbul_language_code, resolve_speaker
 
 Language = Literal["hyderabadi", "hinglish", "hindi", "english"]
@@ -387,20 +389,113 @@ def _cooking_plan_details(utterance: str, minutes: int) -> Dict[str, Any]:
             ],
         }
 
-    short_goal = utterance.strip().rstrip(".!?")[:60]
+    subject = _extract_user_subject(utterance) or utterance.strip().rstrip(".!?")[:54]
+    mentioned = _extract_mentioned_extras(utterance)
+    if any(k in low for k in ("maggi", "noodle", "ramen")):
+        extra_line = f"Your add-ins: {', '.join(mentioned)}" if mentioned else "Chopped onion, green chilli, peas/egg or cheese slice"
+        return {
+            "title": f"{subject.title()} — {minutes} Min Plan",
+            "prep_items": [
+                "1-2 packs noodles/Maggi + tastemaker sachet + 1.5 cups water",
+                extra_line,
+                "Small saucepan, fork/tongs & serving bowl ready",
+            ],
+            "steps": [
+                f"Prep & boil ({prep_mins}m): chop add-ins for {subject} and bring water/oil up to heat.",
+                f"Cook & season ({cook_mins}m): saute aromatics/add-ins, drop in noodles + masala, and stir until glossy.",
+                f"Plate & reset ({finish_mins}m): finish with butter/cheese/coriander, serve hot, and rinse the pan.",
+            ],
+        }
+    if any(k in low for k in ("dal", "khichdi", "sambar", "rajma", "chole", "curry")):
+        extra_line = f"Requested items: {', '.join(mentioned)}" if mentioned else "1 onion, 2 tomatoes, garlic, cumin seeds, turmeric & chilli powder"
+        return {
+            "title": f"{subject.title()} — {minutes} Min Plan",
+            "prep_items": [
+                f"Main base for {subject} (washed lentils/legumes + water + salt)",
+                extra_line,
+                "Pressure cooker/pot + small tadka pan with ghee/oil",
+            ],
+            "steps": [
+                f"Wash & prep ({prep_mins}m): rinse base for {subject}, chop onion/tomato/garlic, and measure spices.",
+                f"Simmer & tadka ({cook_mins}m): pressure-cook or simmer until tender, then temper cumin/garlic in hot ghee.",
+                f"Combine & plate ({finish_mins}m): swirl tadka into {subject}, check salt/lemon, serve, and soak cooker.",
+            ],
+        }
+    if any(k in low for k in ("dosa", "idli", "poha", "upma", "paratha", "roti", "sandwich", "wrap", "toast")):
+        extra_line = f"Your fillings/sides: {', '.join(mentioned)}" if mentioned else "Oil/ghee/butter, salt, chilli, onion/chutney or cheese"
+        return {
+            "title": f"{subject.title()} — {minutes} Min Plan",
+            "prep_items": [
+                f"Core batter/bread/base ready for {subject}",
+                extra_line,
+                "Flat tawa/griddle or toaster + spatula & serving plate",
+            ],
+            "steps": [
+                f"Prep station ({prep_mins}m): lay out fillings/chutney and preheat tawa/griddle on medium for {subject}.",
+                f"Crisp & assemble ({cook_mins}m): cook {subject} until golden on both sides without rushing the heat.",
+                f"Serve & tidy ({finish_mins}m): plate hot with your side/drink and wipe down the counter.",
+            ],
+        }
+
+    extras_item = (
+        f"Specific ingredients you mentioned: {', '.join(mentioned)}"
+        if mentioned
+        else f"Main ingredients & aromatics needed for {subject} (onion, garlic, salt, oil, spices)"
+    )
     return {
-        "title": f"Cooking Plan: {short_goal} ({minutes}m)",
+        "title": f"Cooking Plan: {subject.title()} ({minutes}m)",
         "prep_items": [
-            "Main protein/base + chopped aromatics (onion, garlic, ginger) & veggies",
+            extras_item,
             "Oil/butter, salt, core spices & garnish laid out before turning on heat",
-            "Primary pan/pot, chopping board, knife & tasting spoon ready",
+            f"Primary pan/pot, chopping board, knife & tasting spoon ready for {subject}",
         ],
         "steps": [
-            f"Mise en place ({prep_mins}m): clear counter, wash & chop all ingredients, and set spices within reach.",
-            f"Active cook ({cook_mins}m): preheat pan, saute aromatics first, then cook main dish on controlled heat.",
-            f"Taste, plate & reset ({finish_mins}m): check salt/spice, plate up, and soak cookware before sitting down.",
+            f"Mise en place ({prep_mins}m): clear counter, wash & chop all ingredients for {subject}, and set spices within reach.",
+            f"Active cook ({cook_mins}m): preheat pan, bloom aromatics, and cook {subject} on steady heat without checking your phone.",
+            f"Taste, plate & reset ({finish_mins}m): check seasoning on {subject}, serve hot, and soak cookware right away.",
         ],
     }
+
+
+def _extract_user_subject(utterance: str) -> str:
+    """Strip polite filler and durations so the plan references the user's exact topic/dish."""
+    text = re.sub(r"\s+", " ", (utterance or "").strip()).rstrip(".!?")
+    text = re.sub(
+        r"^(?:please\s+|bro\s+|hey\s+|can you\s+|could you\s+|help me\s+|i want to\s+|i need to\s+|let'?s\s+|make me\s+|build me\s+|give me\s+|create\s+|plan\s+)+",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"^(?:a\s+|an\s+|my\s+|some\s+|quick\s+|fast\s+|easy\s+)+",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"\b(?:for\s+|in\s+)?\d{1,3}\s*(?:minutes?|mins?|m|hours?|hrs?|h)\b",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"\b(?:cooking plan|study plan|workout plan|coding plan|action plan|plan)\b",
+        "",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(r"\s+", " ", text).strip(" ,:-")
+    return text[:56]
+
+
+def _extract_mentioned_extras(utterance: str) -> List[str]:
+    """Pull out explicit ingredients/details after 'with' or 'using' so user words appear in prep."""
+    m = re.search(r"\b(?:with|using|and add)\s+([^.!?]{3,80})", utterance, flags=re.IGNORECASE)
+    if not m:
+        return []
+    raw_parts = re.split(r",|\band\b|\+", m.group(1), flags=re.IGNORECASE)
+    cleaned = [p.strip(" .,-") for p in raw_parts if len(p.strip(" .,-")) >= 2]
+    return cleaned[:4]
 
 
 def _deterministic_agent_plan(
@@ -432,17 +527,18 @@ def _deterministic_agent_plan(
             "english": f"Locked in! I built your {minutes}-minute cooking plan with ingredients, prep, and timed steps — hit Start and let's cook.",
         }
     elif category == "coding":
+        subject = _extract_user_subject(clean_goal) or clean_goal[:52]
         details = {
-            "title": f"Coding Sprint: {clean_goal[:52]} ({minutes}m)",
+            "title": f"Coding Sprint: {subject} ({minutes}m)",
             "prep_items": [
-                "Open only the target repo/branch + close social tabs",
-                "Reproduce the bug or write down the exact acceptance check",
+                f"Open only the exact files/branch for '{subject}' + close social tabs",
+                f"Write a 1-line acceptance check for '{subject}'",
                 "Run existing test suite once to confirm baseline",
             ],
             "steps": [
-                "Scope & isolate (5m): open the exact file(s) and write a 1-line definition of done.",
-                f"Build the core change ({max(10, minutes - 10)}m): implement the smallest working diff without refactoring unrelated code.",
-                "Verify & commit (5m): run lint/tests, inspect git diff, and commit or open the PR.",
+                f"Scope & isolate (5m): open the target files for '{subject}' and lock your definition of done.",
+                f"Build '{subject}' ({max(10, minutes - 10)}m): ship the smallest working diff without refactoring unrelated code.",
+                f"Verify & commit (5m): test '{subject}', run lint, inspect git diff, and commit.",
             ],
         }
         prep_label = "Dev Environment Setup"
@@ -453,17 +549,18 @@ def _deterministic_agent_plan(
             "english": f"Your {minutes}-minute coding sprint is mapped out. Close extra tabs, hit Start, and ship the diff.",
         }
     elif category == "fitness":
+        subject = _extract_user_subject(clean_goal) or clean_goal[:50]
         details = {
-            "title": f"Workout Session: {clean_goal[:50]} ({minutes}m)",
+            "title": f"Workout: {subject} ({minutes}m)",
             "prep_items": [
                 "Water bottle filled + clear floor space / mat",
                 "Shoes on + phone on Do Not Disturb (music only)",
-                "2-minute dynamic warm-up ready",
+                f"Target focus set: {subject}",
             ],
             "steps": [
                 "Warm-up (3m): arm circles, hip openers, and light jumping jacks to raise heart rate.",
-                f"Main block ({max(10, minutes - 6)}m): complete 3 focused rounds with 45s rest between sets.",
-                "Cool-down (3m): stretch hamstrings/shoulders, hydrate, and log the session.",
+                f"Main block — {subject} ({max(10, minutes - 6)}m): complete 3 focused rounds with 45s rest between sets.",
+                "Cool-down (3m): stretch tight muscles, hydrate, and log your finished workout.",
             ],
         }
         prep_label = "Workout Setup"
@@ -474,17 +571,18 @@ def _deterministic_agent_plan(
             "english": f"{minutes}-minute workout ready. Fill your water bottle, tap Start, and get moving.",
         }
     elif category == "study":
+        subject = _extract_user_subject(clean_goal) or clean_goal[:52]
         details = {
-            "title": f"Study Plan: {clean_goal[:52]} ({minutes}m)",
+            "title": f"Study Plan: {subject} ({minutes}m)",
             "prep_items": [
-                "Open target notes/PDF + blank sheet or doc for active recall",
+                f"Open notes/PDF for '{subject}' + blank sheet for active recall",
                 "Phone face-down in another room (zero reels)",
-                "Pick 1 chapter/topic only — no syllabus hopping",
+                f"Lock strictly to '{subject}' — no syllabus hopping",
             ],
             "steps": [
-                "Active read (10m): cover one focused section and highlight only core definitions/formulas.",
-                f"Recall without peeking ({max(8, minutes - 15)}m): write 5 bullet notes or solve 3 practice questions from memory.",
-                "Teach Back check (5m): explain the concept out loud in 30 seconds to lock it in.",
+                f"Active read (10m): study the core section of '{subject}' and mark only key definitions/formulas.",
+                f"Recall '{subject}' ({max(8, minutes - 15)}m): write 5 bullet points or solve 3 questions from memory without peeking.",
+                f"Teach Back check (5m): explain '{subject}' out loud in 30 seconds to cement it.",
             ],
         }
         prep_label = "Study Setup & Materials"
@@ -495,17 +593,18 @@ def _deterministic_agent_plan(
             "english": f"Your {minutes}-minute active-recall study plan is ready. Tap Start to arm the timer and checklist.",
         }
     elif category == "writing":
+        subject = _extract_user_subject(clean_goal) or clean_goal[:52]
         details = {
-            "title": f"Writing Plan: {clean_goal[:52]} ({minutes}m)",
+            "title": f"Writing Plan: {subject} ({minutes}m)",
             "prep_items": [
-                "Blank document open with working title & 3-bullet outline",
+                f"Blank doc open titled '{subject}' with a 3-bullet outline",
                 "Reference links open in 1 tab only",
                 "Editing turned OFF until draft is done",
             ],
             "steps": [
-                "Outline (4m): write 3 bullet headings for opening, main points, and takeaway.",
-                f"Ugly first draft ({max(10, minutes - 9)}m): write straight through without backspacing or polishing.",
-                "Tighten & polish (5m): trim fluff, check clarity, and save/send final draft.",
+                f"Outline '{subject}' (4m): jot 3 headings for opening, core points, and closing.",
+                f"Draft '{subject}' ({max(10, minutes - 9)}m): write straight through without backspacing or polishing.",
+                f"Polish & ship '{subject}' (5m): trim fluff, verify clarity, and save/send.",
             ],
         }
         prep_label = "Writing Setup"
@@ -516,17 +615,18 @@ def _deterministic_agent_plan(
             "english": f"Mapped out a {minutes}-minute write-first, edit-second plan. Hit Start and get the ugly draft down.",
         }
     else:
+        subject = _extract_user_subject(clean_goal) or clean_goal[:54]
         details = {
-            "title": f"Action Plan: {clean_goal[:54]} ({minutes}m)",
+            "title": f"Action Plan: {subject} ({minutes}m)",
             "prep_items": [
                 "Clear distractions & put phone on Do Not Disturb",
-                "Gather the exact tools/items needed for step 1",
+                f"Gather the exact items/tools needed for '{subject}'",
                 f"Commit to a single uninterrupted {minutes}-minute block",
             ],
             "steps": [
-                "Kickoff (5m): open the workspace and finish the smallest tangible starting action.",
-                f"Core execution ({max(10, minutes - 10)}m): push through the main chunk without switching tasks.",
-                "Wrap & verify (5m): review what is finished, tidy up, and claim your Lock In aura.",
+                f"Kickoff '{subject}' (5m): start the smallest tangible first piece immediately.",
+                f"Core push on '{subject}' ({max(10, minutes - 10)}m): execute straight through without switching tasks.",
+                f"Wrap & verify '{subject}' (5m): review what is done, tidy up, and claim your aura.",
             ],
         }
         prep_label = "Quick Prep Checklist"
@@ -587,16 +687,13 @@ def build_agentic_plan(
     category = _detect_plan_category(clean_goal)
     fallback = _deterministic_agent_plan(clean_goal, category, lang, bot_state)
 
-    use_mock = (os.environ.get("USE_MOCK_SARVAM") or "").strip().lower() in {"1", "true", "yes"} or not (
-        os.environ.get("SARVAM_API_KEY") or ""
-    ).strip()
-    if use_mock:
+    if is_mock_mode():
         return fallback
 
     try:
         from sarvamai import SarvamAI
 
-        client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=30)
+        client = SarvamAI(api_subscription_key=resolve_sarvam_api_key(), timeout=30)
         prompt = (
             f"You are {bot_state}, an energetic agentic LOCK IN co-pilot ({character}, roast_tier={roast_tier}). "
             f"The user asked: '{clean_goal}'. Detected category: {category}. "
@@ -660,3 +757,59 @@ def build_agentic_plan(
     except Exception as exc:
         logger.warning("Agentic plan live Sarvam call failed; using deterministic fallback: %s", exc)
         return fallback
+
+
+def _sse(event: str, payload: Dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def stream_agentic_plan(
+    *,
+    utterance: str,
+    character: Character = "male",
+    language: Language = "hyderabadi",
+    roast_tier: RoastTier = "clean",
+    bot_state: str = "Performative Bot",
+) -> Iterator[str]:
+    """Stream an agentic plan over Server-Sent Events (SSE) so the UI updates live."""
+    clean_goal = (utterance or "").strip()[:300]
+    category = _detect_plan_category(clean_goal)
+    mode_label = "Sarvam 105B (Live)" if not is_mock_mode() else "Smart Planner (Zero-Credit)"
+
+    yield _sse("status", {"stage": "hearing", "message": f"Heard: “{clean_goal}”"})
+    yield _sse(
+        "status",
+        {"stage": "analyzing", "message": f"Detected {category} plan · drafting via {mode_label}…"},
+    )
+
+    plan = build_agentic_plan(
+        utterance=clean_goal,
+        character=character,
+        language=language,
+        roast_tier=roast_tier,
+        bot_state=bot_state,
+    )
+
+    yield _sse(
+        "meta",
+        {
+            "plan_id": plan["plan_id"],
+            "title": plan["title"],
+            "category": plan["category"],
+            "agent_reply": plan["agent_reply"],
+            "prep_label": plan["prep_label"],
+            "recommended_timer_minutes": plan["recommended_timer_minutes"],
+            "source": plan["source"],
+        },
+    )
+
+    for idx, item in enumerate(plan["prep_items"]):
+        yield _sse("prep", {"index": idx, "item": item})
+        time.sleep(0.05)
+
+    for idx, step in enumerate(plan["steps"]):
+        yield _sse("step", {"index": idx, "step": step})
+        time.sleep(0.06)
+
+    yield _sse("plan", plan)
+    yield _sse("done", {"plan_id": plan["plan_id"], "source": plan["source"]})

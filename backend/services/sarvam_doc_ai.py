@@ -14,15 +14,22 @@ SARVAM_API_KEY is unset; never raises on real HTTP errors and uses a 30s timeout
 
 from __future__ import annotations
 
+import io
 import logging
 import os
 import re
+import subprocess
+import tempfile
 import uuid
+import xml.etree.ElementTree as ET
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
 import httpx
+
+from backend.services.sarvam_auth import is_mock_mode, resolve_sarvam_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +40,7 @@ TIMEOUT_SECONDS = 30.0
 OutputFormat = Literal["md", "html", "json"]
 ContentType = Literal["printed", "handwritten", "mixed"]
 
-SUPPORTED_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".docx", ".zip"}
+SUPPORTED_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".docx", ".zip", ".txt", ".md"}
 VALID_OUTPUT_FORMATS = {"md", "html", "json"}
 VALID_CONTENT_TYPES = {"printed", "handwritten", "mixed"}
 
@@ -43,10 +50,70 @@ _MAX_MOCK_JOBS = 100
 
 
 def _use_mock() -> bool:
-    flag = (os.environ.get("USE_MOCK_SARVAM") or "").strip().lower()
-    if flag in {"1", "true", "yes"}:
-        return True
-    return not bool((os.environ.get("SARVAM_API_KEY") or "").strip())
+    return is_mock_mode()
+
+
+def _extract_local_text(file_bytes: bytes, filename: str) -> str:
+    """Best-effort local text extraction for uploaded TXT/MD/DOCX/PDF files in zero-credit mode."""
+    if not file_bytes:
+        return ""
+    ext = Path(filename or "").suffix.lower()
+    try:
+        if ext in {".txt", ".md"}:
+            return file_bytes.decode("utf-8", errors="ignore").strip()
+        if ext == ".docx":
+            with zipfile.ZipFile(io.BytesIO(file_bytes)) as zf:
+                if "word/document.xml" in zf.namelist():
+                    root = ET.fromstring(zf.read("word/document.xml"))
+                    paras = []
+                    for p in root.iter():
+                        if p.tag.endswith("}p"):
+                            txt = "".join(t.text or "" for t in p.iter() if t.tag.endswith("}t")).strip()
+                            if txt:
+                                paras.append(txt)
+                    return "\n".join(paras).strip()
+        if ext == ".pdf":
+            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=True) as tmp:
+                tmp.write(file_bytes)
+                tmp.flush()
+                proc = subprocess.run(
+                    ["pdftotext", "-layout", tmp.name, "-"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+                if proc.returncode == 0 and proc.stdout.strip():
+                    return proc.stdout.strip()
+    except Exception as exc:
+        logger.debug("Local doc extract skipped for %s: %s", filename, exc)
+    return ""
+
+
+def _build_local_extracted_document(filename: str, text: str) -> Dict[str, Any]:
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines() if ln.strip()]
+    topic = _clean_stem(filename)
+    heading = lines[0][:90] if lines else topic
+    snippet_lines = lines[:18]
+    blocks = [
+        {
+            "block_id": f"blk-{idx + 1}",
+            "label": "section_header" if idx == 0 else "paragraph",
+            "text": line[:260],
+            "reading_order": idx + 1,
+        }
+        for idx, line in enumerate(snippet_lines)
+    ]
+    markdown = f"# {heading}\n\n" + "\n\n".join(snippet_lines[1:] or [heading])
+    if len(lines) > 18:
+        markdown += f"\n\n*(+{len(lines) - 18} more lines extracted from {filename})*"
+    suggested_task = f"Study {heading} from {filename} and finish 3 concrete active-recall steps"
+    return {
+        "markdown": markdown[:4000],
+        "blocks": blocks,
+        "suggested_task": suggested_task[:180],
+        "pages": max(1, len(text) // 2500 + 1),
+    }
 
 
 def _utc_now_iso() -> str:
@@ -142,7 +209,7 @@ def submit_parse_job(
     safe_name = Path(filename or "study-notes.pdf").name
 
     if not _use_mock() and file_bytes:
-        api_key = os.environ.get("SARVAM_API_KEY", "").strip()
+        api_key = resolve_sarvam_api_key()
         headers = {"api-subscription-key": api_key}
         if idempotency_key:
             headers["Idempotency-Key"] = idempotency_key
@@ -183,7 +250,13 @@ def submit_parse_job(
     job_id = f"docai_mock_{uuid.uuid4().hex[:10]}"
     run_id = f"run_{uuid.uuid4().hex[:8]}"
     now = _utc_now_iso()
-    parsed = _build_mock_parsed_document(safe_name, lang, ctype)
+    extracted_text = _extract_local_text(file_bytes, safe_name)
+    if extracted_text:
+        parsed = _build_local_extracted_document(safe_name, extracted_text)
+        source_tag = "local-extract"
+    else:
+        parsed = _build_mock_parsed_document(safe_name, lang, ctype)
+        source_tag = "mock"
     record = {
         "job_id": job_id,
         "run_id": run_id,
@@ -197,6 +270,7 @@ def submit_parse_job(
         "created_at": now,
         "updated_at": now,
         "parsed": parsed,
+        "source": source_tag,
     }
     _remember_mock_job(job_id, record)
     return {
@@ -209,7 +283,7 @@ def submit_parse_job(
         "content_type": ctype,
         "model": DOC_AI_MODEL,
         "endpoint": f"{SARVAM_DOC_AI_BASE}/job/parse",
-        "source": "mock",
+        "source": source_tag,
         "skeleton": True,
     }
 
@@ -227,12 +301,12 @@ def get_job_status(job_id: str) -> Dict[str, Any]:
             "updated_at": rec["updated_at"],
             "usage": {"pages_processed": rec["parsed"]["pages"]},
             "documents": [{"filename": rec["filename"], "status": "completed"}],
-            "source": "mock",
+            "source": rec.get("source", "mock"),
             "skeleton": True,
         }
 
     if not _use_mock() and not job_id.startswith("docai_mock_"):
-        api_key = os.environ.get("SARVAM_API_KEY", "").strip()
+        api_key = resolve_sarvam_api_key()
         try:
             with httpx.Client(timeout=TIMEOUT_SECONDS) as client:
                 resp = client.get(
@@ -289,12 +363,12 @@ def get_job_results(job_id: str, output_format: OutputFormat = "md") -> Dict[str
             "markdown": parsed["markdown"],
             "blocks": parsed["blocks"],
             "suggested_task": parsed["suggested_task"],
-            "source": "mock",
+            "source": rec.get("source", "mock"),
             "skeleton": True,
         }
 
     if not _use_mock() and not job_id.startswith("docai_mock_"):
-        api_key = os.environ.get("SARVAM_API_KEY", "").strip()
+        api_key = resolve_sarvam_api_key()
         try:
             with httpx.Client(timeout=TIMEOUT_SECONDS) as client:
                 resp = client.get(

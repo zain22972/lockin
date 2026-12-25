@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from backend.services.sarvam_agent import (
@@ -17,6 +18,7 @@ from backend.services.sarvam_agent import (
     build_agentic_plan,
     create_session_skeleton,
     get_agent_status,
+    stream_agentic_plan,
 )
 from backend.services.sarvam_doc_ai import (
     SUPPORTED_EXTENSIONS,
@@ -191,4 +193,23 @@ def agent_plan(payload: AgentPlanRequest) -> dict:
         language=payload.language,
         roast_tier=payload.roast_tier,
         bot_state=payload.bot_state,
+    )
+
+
+@router.post("/agent/plan/stream")
+def agent_plan_stream(payload: AgentPlanRequest) -> StreamingResponse:
+    """Stream an agentic Lock In plan over Server-Sent Events (SSE)."""
+    utterance = payload.utterance.strip()
+    if len(utterance) < 2:
+        raise HTTPException(status_code=422, detail="Please tell the agent what you want to plan.")
+    return StreamingResponse(
+        stream_agentic_plan(
+            utterance=utterance,
+            character=payload.character,
+            language=payload.language,
+            roast_tier=payload.roast_tier,
+            bot_state=payload.bot_state,
+        ),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

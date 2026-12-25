@@ -7,7 +7,7 @@ import os
 from typing import List, Literal, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -15,6 +15,7 @@ load_dotenv()  # loads .env; never overrides real env vars
 
 from backend.routes.coop import router as coop_router
 from backend.routes.sarvam_labs import router as sarvam_labs_router
+from backend.services.sarvam_auth import is_mock_mode, reset_request_sarvam_key, set_request_sarvam_key
 from backend.services.sarvam_llm import roast_and_plan
 from backend.services.sarvam_stt import transcribe
 from backend.services.sarvam_tts import bulbul_language_code, resolve_speaker, speak
@@ -41,6 +42,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def sarvam_byok_middleware(request: Request, call_next):
+    """Optional per-request BYOK header (`X-Sarvam-Api-Key`) for live Sarvam testing."""
+    token = set_request_sarvam_key(request.headers.get("x-sarvam-api-key"))
+    try:
+        return await call_next(request)
+    finally:
+        reset_request_sarvam_key(token)
+
+
 app.include_router(sarvam_labs_router)
 app.include_router(coop_router)
 
@@ -101,7 +114,12 @@ class RoastVoiceResponse(BaseModel):
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "app": "lock-in", "milestone": "part2"}
+    return {
+        "status": "ok",
+        "app": "lock-in",
+        "milestone": "part2",
+        "sarvam_mode": "mock" if is_mock_mode() else "live",
+    }
 
 
 @app.post("/task", response_model=TaskResponse)

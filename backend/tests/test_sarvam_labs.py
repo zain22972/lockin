@@ -168,3 +168,54 @@ def test_agent_plan_study_and_validation(monkeypatch):
 
     bad = client.post("/agent/plan", json={"utterance": " "})
     assert bad.status_code == 422
+
+
+def test_agent_plan_stream_sse_and_custom_user_input(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_SARVAM", "true")
+
+    resp = client.post(
+        "/agent/plan/stream",
+        json={
+            "utterance": "Make masala maggi with cheese and egg in 12 min",
+            "character": "male",
+            "language": "english",
+        },
+    )
+    assert resp.status_code == 200
+    assert "text/event-stream" in resp.headers.get("content-type", "")
+    body = resp.text
+    assert "event: status" in body
+    assert "event: prep" in body
+    assert "event: step" in body
+    assert "event: plan" in body
+    assert "event: done" in body
+    assert "cheese" in body.lower() and "egg" in body.lower()
+    assert "maggi" in body.lower()
+
+
+def test_doc_ai_extracts_real_text_from_uploaded_markdown(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_SARVAM", "true")
+    content = b"# Organic Chemistry Chapter 4\nAlkanes and Cycloalkanes\nPractice IUPAC naming for 5 molecules\n"
+    submit = client.post(
+        "/doc-ai/parse",
+        files={"file": ("chem_ch4.md", content, "text/markdown")},
+        data={"language": "en-IN", "output_format": "md"},
+    )
+    assert submit.status_code == 200
+    job_id = submit.json()["job_id"]
+    assert submit.json()["source"] == "local-extract"
+
+    res = client.get(f"/doc-ai/jobs/{job_id}/results")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["source"] == "local-extract"
+    assert "Organic Chemistry Chapter 4" in data["markdown"]
+    assert "Alkanes and Cycloalkanes" in data["markdown"]
+
+
+def test_byok_header_switches_health_mode_without_leaking(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_SARVAM", "true")
+    assert client.get("/health").json()["sarvam_mode"] == "mock"
+    assert client.get("/health", headers={"X-Sarvam-Api-Key": "sk_demo_live_key"}).json()["sarvam_mode"] == "live"
+    # Subsequent request without header stays cleanly in mock mode
+    assert client.get("/health").json()["sarvam_mode"] == "mock"

@@ -8,8 +8,9 @@ Mock mode: USE_MOCK_SARVAM=true (or missing key). Real calls have a 30s
 timeout and fall back to mock on any error.
 """
 
-import os
 from typing import Any, Dict, Optional
+
+from backend.services.sarvam_auth import get_request_sarvam_key, is_mock_mode, resolve_sarvam_api_key
 
 TIMEOUT_SECONDS = 30
 
@@ -19,17 +20,18 @@ _client: Optional[Any] = None
 
 
 def _use_mock() -> bool:
-    return os.environ.get("USE_MOCK_SARVAM", "").lower() in ("1", "true", "yes") or not os.environ.get(
-        "SARVAM_API_KEY"
-    )
+    return is_mock_mode()
 
 
 def _get_client() -> Any:
+    from sarvamai import SarvamAI
+
+    req_key = get_request_sarvam_key()
+    if req_key:
+        return SarvamAI(api_subscription_key=req_key, timeout=TIMEOUT_SECONDS)
     global _client
     if _client is None:
-        from sarvamai import SarvamAI
-
-        _client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=TIMEOUT_SECONDS)
+        _client = SarvamAI(api_subscription_key=resolve_sarvam_api_key(), timeout=TIMEOUT_SECONDS)
     return _client
 
 
