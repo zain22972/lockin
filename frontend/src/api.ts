@@ -1,4 +1,19 @@
-import type { Character, Language, RoastTier, RoastVoiceResponse, TaskRequest, TaskResponse } from "./types";
+import type {
+  AgentBlueprintResponse,
+  AgentSessionResponse,
+  AgentStatusResponse,
+  Character,
+  DocAiContentType,
+  DocAiOutputFormat,
+  DocAiParseResponse,
+  DocAiResultsResponse,
+  DocAiStatusResponse,
+  Language,
+  RoastTier,
+  RoastVoiceResponse,
+  TaskRequest,
+  TaskResponse,
+} from "./types";
 
 const API = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 const TIMEOUT_MS = 60000;
@@ -84,6 +99,74 @@ export async function playBase64Wav(audioBase64: string): Promise<void> {
 
 export function voiceBlobSupported(): boolean {
   return typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+}
+
+/* ----------------- Sarvam Labs skeletons (Document AI + Samvaad) ----------------- */
+
+export function submitDocAiParse(opts: {
+  file?: File | null;
+  sampleName?: string;
+  language: string;
+  outputFormat: DocAiOutputFormat;
+  contentType: DocAiContentType;
+}): Promise<DocAiParseResponse> {
+  const form = new FormData();
+  if (opts.file) {
+    form.append("file", opts.file, opts.file.name);
+  } else {
+    form.append("sample_name", opts.sampleName || "RAG_Embeddings_Notes.pdf");
+  }
+  form.append("language", opts.language);
+  form.append("output_format", opts.outputFormat);
+  form.append("content_type", opts.contentType);
+  return request<DocAiParseResponse>("/doc-ai/parse", { method: "POST", body: form });
+}
+
+export function getDocAiStatus(jobId: string): Promise<DocAiStatusResponse> {
+  return request<DocAiStatusResponse>(`/doc-ai/jobs/${encodeURIComponent(jobId)}/status`, { method: "GET" });
+}
+
+export function getDocAiResults(
+  jobId: string,
+  format: DocAiOutputFormat = "md",
+): Promise<DocAiResultsResponse> {
+  return request<DocAiResultsResponse>(
+    `/doc-ai/jobs/${encodeURIComponent(jobId)}/results?format=${encodeURIComponent(format)}`,
+    { method: "GET" },
+  );
+}
+
+export function getAgentStatus(): Promise<AgentStatusResponse> {
+  return request<AgentStatusResponse>("/agent/status", { method: "GET" });
+}
+
+export function buildAgentBlueprint(payload: {
+  character: Character;
+  language: Language;
+  roast_tier: RoastTier;
+  task: string;
+  bot_state: string;
+}): Promise<AgentBlueprintResponse> {
+  return request<AgentBlueprintResponse>("/agent/blueprint", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createAgentSession(payload: {
+  user_id?: string;
+  character: Character;
+  language: Language;
+  roast_tier: RoastTier;
+  task: string;
+  bot_state: string;
+}): Promise<AgentSessionResponse> {
+  return request<AgentSessionResponse>("/agent/session", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
 }
 
 export type { Character };

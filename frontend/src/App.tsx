@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { playBase64Wav, roastVoice, submitTask, submitVoice, voiceBlobSupported } from "./api";
 import { BossFightModal } from "./components/BossFight";
 import { BotDrawer } from "./components/BotDrawer";
+import { CardBinder } from "./components/CardBinder";
 import { CardView } from "./components/CardView";
 import { CheckinDialog } from "./components/CheckinDialog";
 import { Mascot, type MascotAnimation } from "./components/Mascot";
 import { RoastCenter } from "./components/RoastCenter";
 import { RoastToast, type ActiveRoastToast } from "./components/RoastToast";
+import { SarvamLabsPanel } from "./components/SarvamLabsPanel";
 import { TeachBackModal } from "./components/TeachBack";
 import { FocusTimer, type TimerStatus } from "./components/Timer";
 import { TranscriptPanel } from "./components/TranscriptPanel";
@@ -33,7 +35,7 @@ import {
   teachBackDue,
   type CheckinState,
 } from "./lib/checkins";
-import { awardCard } from "./lib/cards";
+import { CARD_CATALOG, awardCard, cardFromTemplate, findCatalogTemplate } from "./lib/cards";
 import { LANGUAGE_NAME, defaultBubble, normalizeLanguage, type Language } from "./lib/language";
 import {
   applyMomentumEvent,
@@ -83,9 +85,17 @@ import type { TimerPhase } from "./lib/timer";
 import { useDialogFocus } from "./lib/useDialogFocus";
 import { stateName, type Card, type Character, type Progress, type TaskResponse, type Tier } from "./types";
 
-type Tab = "lockin" | "cards" | "roasts" | "stats";
+type Tab = "lockin" | "cards" | "labs" | "roasts" | "stats";
+type CardModalMode = "drop" | "inspect";
 type DemoKind = "cooked" | "performative" | "locked";
 type ToastAction = "timer" | FocusTarget;
+
+const QUICK_TASKS = [
+  "Study RAG embeddings, I keep scrolling",
+  "Finish DBMS assignment before midnight",
+  "Revise OS deadlocks & scheduling notes",
+  "Clean desk and plan this week's sprint",
+];
 
 /* ------------------------------- bootstrap -------------------------------- */
 
@@ -104,7 +114,11 @@ function readUrlInit() {
     demo: (demo === "cooked" || demo === "performative" || demo === "locked" ? demo : null) as DemoKind | null,
     languageParam: q.get("language"),
     characterParam: q.get("character"),
-    tab: (tabParam === "cards" || tabParam === "roasts" || tabParam === "stats" ? tabParam : "lockin") as Tab,
+    tab: (
+      tabParam === "cards" || tabParam === "labs" || tabParam === "roasts" || tabParam === "stats"
+        ? tabParam
+        : "lockin"
+    ) as Tab,
     focus: parseFocusTarget(window.location.search),
     seed: q.get("seed") === "1",
   };
@@ -193,22 +207,20 @@ function demoState(demo: DemoKind, character: Character) {
 }
 
 function seedProgress(base: Progress): Progress {
-  const sample = (
-    name: string,
-    tier: Tier,
-    character: Character,
-    rarity: Card["rarity"],
-    hp: number,
-    type: string,
-    moves: string[],
-  ): Card => ({ id: `${name}-${character}`, name, character, tier, rarity, hp, type, moves, earnedAt: Date.now() });
+  const now = Date.now();
+  const pick = (catalogId: string, offsetMs: number) => {
+    const tpl = CARD_CATALOG.find((c) => c.catalogId === catalogId) ?? CARD_CATALOG[0];
+    return cardFromTemplate(tpl, { id: `seed:${tpl.catalogId}`, earnedAt: now - offsetMs });
+  };
   const seeded = [
-    sample("Cooked Bot", "bad", "male", "Common", 35, "Chaos", ["Larp Callout", "Doomscroll Detector", "Reality Check"]),
-    sample("Performative Girlie", "mid", "female", "Rare", 55, "Showbiz", ["Fake Busy", "Aesthetic Plan", "Coffee Boost"]),
-    sample("Girl Boss", "good", "female", "Legendary", 100, "Focus", ["Deep Focus", "Aura Farm", "Lock In"]),
-    sample("Locked In Bot", "good", "male", "Epic", 80, "Focus", ["Deep Focus", "Aura Farm", "Lock In"]),
+    pick("core-girl-boss", 1000),
+    pick("spec-monk-sovereign", 2000),
+    pick("spec-feynman-sensei", 3000),
+    pick("spec-notion-queen", 4000),
+    pick("core-performative-girlie", 5000),
+    pick("core-cooked-bot", 6000),
   ];
-  return { ...base, aura: 185, streak: 3, sessions: 4, lastSessionDate: localDateKey(), cards: seeded };
+  return { ...base, aura: 225, streak: 3, sessions: 5, lastSessionDate: localDateKey(), cards: seeded };
 }
 
 function bootstrap(url: UrlInit) {
@@ -354,6 +366,7 @@ export default function App() {
   const [cardQueue, setCardQueue] = useState<Card[]>([]);
   const [activeCard, setActiveCard] = useState<Card | null>(null);
   const [packOpen, setPackOpen] = useState(false);
+  const [cardModalMode, setCardModalMode] = useState<CardModalMode>("drop");
   const [lastAuraGain, setLastAuraGain] = useState(0);
 
   /* reminders + check-ins + modals */
@@ -378,6 +391,13 @@ export default function App() {
   const prevDelayedRef = useRef(boot.delayed);
   const delaySeqRef = useRef(0);
   const awardedRef = useRef<string[]>(boot.awarded);
+  const ownedCatalogRef = useRef<Set<string>>(
+    new Set(
+      boot.progress.cards
+        .map((c) => c.catalogId ?? findCatalogTemplate(c)?.catalogId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
   const checkinStateRef = useRef<CheckinState>(checkinState);
   const teachBackPassedRef = useRef(false);
   const tierRef = useRef<Tier>(boot.momentum.mood);
@@ -529,13 +549,23 @@ export default function App() {
     (type: CardDropEventType, id: string, opts?: { at?: number; tier?: Tier; character?: Character }): Card | null => {
       const at = opts?.at ?? Date.now();
       const res = awardCard(
-        { id, type, at, tier: opts?.tier ?? tierRef.current, character: opts?.character ?? characterRef.current },
+        {
+          id,
+          type,
+          at,
+          tier: opts?.tier ?? tierRef.current,
+          character: opts?.character ?? characterRef.current,
+          useCatalog: true,
+        },
         awardedRef.current,
+        Math.random,
+        ownedCatalogRef.current,
       );
       if (!res.award) return null;
       awardedRef.current = res.awardedIds;
       setAwardedIds(res.awardedIds);
       const card = res.award.card;
+      if (card.catalogId) ownedCatalogRef.current.add(card.catalogId);
       setProgress((p) => ({ ...p, cards: [card, ...p.cards] }));
       setCardQueue((q) => [...q, card]);
       return card;
@@ -739,6 +769,7 @@ export default function App() {
     if (teachBackOpen || checkinDialogOpen || bossFightOpen || drawerOpen) return;
     setActiveCard(cardQueue[0]);
     setCardQueue((q) => q.slice(1));
+    setCardModalMode("drop");
     setPackOpen(false);
   }, [activeCard, cardQueue, teachBackOpen, checkinDialogOpen, bossFightOpen, drawerOpen]);
 
@@ -1002,6 +1033,25 @@ export default function App() {
   function closeActiveCard() {
     setActiveCard(null);
     setPackOpen(false);
+    setLastAuraGain(0);
+  }
+
+  function inspectBinderCard(card: Card) {
+    setLastAuraGain(0);
+    setCardModalMode("inspect");
+    setActiveCard(card);
+    setPackOpen(true);
+  }
+
+  function handleSendDocTaskToLockIn(suggestedTask: string) {
+    setTaskInput(suggestedTask);
+    setTab("lockin");
+    showPlainToast("Parsed study task loaded into composer — tap ➤ to Lock In!");
+    window.setTimeout(() => {
+      const el = document.getElementById("task-input");
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (el instanceof HTMLElement) el.focus({ preventScroll: true });
+    }, 80);
   }
 
   async function enableAlerts() {
@@ -1085,7 +1135,7 @@ export default function App() {
 
       {/* ---------- TABS ---------- */}
       <nav className="tabs" role="tablist" aria-label="LOCK IN sections">
-        {(["lockin", "cards", "roasts", "stats"] as Tab[]).map((t) => (
+        {(["lockin", "cards", "labs", "roasts", "stats"] as Tab[]).map((t) => (
           <button
             key={t}
             type="button"
@@ -1098,9 +1148,11 @@ export default function App() {
               ? "🔒 Lock In"
               : t === "cards"
                 ? `🃏 Cards${progress.cards.length ? ` ${progress.cards.length}` : ""}`
-                : t === "roasts"
-                  ? "🔔 Roasts"
-                  : "📊 Stats"}
+                : t === "labs"
+                  ? "🧪 Labs"
+                  : t === "roasts"
+                    ? "🔔 Roasts"
+                    : "📊 Stats"}
           </button>
         ))}
       </nav>
@@ -1158,6 +1210,22 @@ export default function App() {
                   {playing ? "🔊 Playing…" : "▶ Play roast voice"}
                 </button>
               </div>
+
+              {result.steps.length > 0 && (
+                <div className="steps-progress" aria-label="Checklist progress">
+                  <div className="steps-progress-bar">
+                    <div
+                      className="steps-progress-fill"
+                      style={{
+                        width: `${Math.round((checked.filter(Boolean).length / result.steps.length) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                  <span className="steps-progress-label">
+                    {checked.filter(Boolean).length}/{result.steps.length} done
+                  </span>
+                </div>
+              )}
 
               <ul className="steps">
                 {result.steps.map((step, i) => (
@@ -1256,6 +1324,20 @@ export default function App() {
                 {recording ? "■" : "🎙"}
               </button>
             </div>
+            {!taskInput.trim() && !loading && (
+              <div className="quick-tasks" aria-label="Quick start tasks">
+                {QUICK_TASKS.map((qt) => (
+                  <button
+                    key={qt}
+                    type="button"
+                    className="quick-task-chip"
+                    onClick={() => setTaskInput(qt)}
+                  >
+                    {qt}
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
 
           <TranscriptPanel entries={transcript} />
@@ -1264,35 +1346,20 @@ export default function App() {
 
       {/* ---------- CARDS TAB ---------- */}
       {tab === "cards" && (
-        <section className="panel">
-          <h2 className="section-title">CARD BINDER</h2>
-          {progress.cards.length === 0 ? (
-            <div className="empty-state">
-              <div className="empty-emoji">🃏</div>
-              <p>No cards yet.</p>
-              <p className="muted">
-                Finish a Lock In session, pass a Teach Back, clear a checklist or survive a check-in to earn drops.
-              </p>
-            </div>
-          ) : (
-            <div className="binder-grid">
-              {progress.cards.map((c) => (
-                <button
-                  key={c.id}
-                  className="binder-item"
-                  type="button"
-                  onClick={() => {
-                    setActiveCard(c);
-                    setPackOpen(true);
-                  }}
-                  aria-label={`View ${c.name} card`}
-                >
-                  <CardView card={c} small />
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
+        <CardBinder cards={progress.cards} onInspect={inspectBinderCard} />
+      )}
+
+      {/* ---------- SARVAM LABS TAB (DOCUMENT AI + VOICE AGENT SKELETONS) ---------- */}
+      {tab === "labs" && (
+        <SarvamLabsPanel
+          character={character}
+          language={language}
+          roastTier={roastTier}
+          botState={stateLabel}
+          activeTask={activeTask}
+          onSendTaskToLockIn={handleSendDocTaskToLockIn}
+          onToast={showPlainToast}
+        />
       )}
 
       {/* ---------- ROASTS / NOTIFICATIONS TAB ---------- */}
@@ -1464,14 +1531,16 @@ export default function App() {
             ) : (
               <div className="pack-revealed">
                 <div className={`pack-reveal rarity-${activeCard.rarity.toLowerCase()}`}>
-                  <CardView card={activeCard} />
+                  <CardView card={activeCard} interactive />
                 </div>
-                <div className={`pack-rarity-text rar-${activeCard.rarity.toLowerCase()}`}>
-                  {activeCard.rarity.toUpperCase()} PULL!
-                </div>
+                <h2 className={`pack-rarity-text rar-${activeCard.rarity.toLowerCase()}`} id="pack-title">
+                  {cardModalMode === "inspect"
+                    ? `${activeCard.name.toUpperCase()} · ${activeCard.rarity.toUpperCase()}`
+                    : `${activeCard.rarity.toUpperCase()} PULL!`}
+                </h2>
                 <ShareRow text={cardShareText(activeCard)} onToast={showPlainToast} />
                 <button type="button" className="btn btn-neon" onClick={closeActiveCard}>
-                  ADD TO BINDER ✓
+                  {cardModalMode === "inspect" ? "BACK TO BINDER" : "ADD TO BINDER ✓"}
                 </button>
               </div>
             )}

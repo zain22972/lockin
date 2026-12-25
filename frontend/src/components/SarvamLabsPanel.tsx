@@ -1,0 +1,385 @@
+import { useEffect, useState } from "react";
+import {
+  buildAgentBlueprint,
+  createAgentSession,
+  getAgentStatus,
+  getDocAiResults,
+  getDocAiStatus,
+  submitDocAiParse,
+} from "../api";
+import type {
+  AgentBlueprintResponse,
+  AgentSessionResponse,
+  AgentStatusResponse,
+  Character,
+  DocAiContentType,
+  DocAiOutputFormat,
+  DocAiParseResponse,
+  DocAiResultsResponse,
+  DocAiStatusResponse,
+  Language,
+  RoastTier,
+} from "../types";
+
+interface SarvamLabsPanelProps {
+  character: Character;
+  language: Language;
+  roastTier: RoastTier;
+  botState: string;
+  activeTask: string;
+  onSendTaskToLockIn: (task: string) => void;
+  onToast: (msg: string) => void;
+}
+
+const SAMPLE_DOCS = [
+  "RAG_Embeddings_Notes.pdf",
+  "DBMS_Normalization_Unit3.pdf",
+  "OS_Deadlocks_Handwritten.png",
+];
+
+export function SarvamLabsPanel({
+  character,
+  language,
+  roastTier,
+  botState,
+  activeTask,
+  onSendTaskToLockIn,
+  onToast,
+}: SarvamLabsPanelProps) {
+  /* ----- Document AI skeleton state ----- */
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [sampleName, setSampleName] = useState(SAMPLE_DOCS[0]);
+  const [docLang, setDocLang] = useState("en-IN");
+  const [docFormat, setDocFormat] = useState<DocAiOutputFormat>("md");
+  const [docContentType, setDocContentType] = useState<DocAiContentType>("mixed");
+  const [docLoading, setDocLoading] = useState(false);
+  const [docError, setDocError] = useState<string | null>(null);
+  const [docJob, setDocJob] = useState<DocAiParseResponse | null>(null);
+  const [docStatus, setDocStatus] = useState<DocAiStatusResponse | null>(null);
+  const [docResults, setDocResults] = useState<DocAiResultsResponse | null>(null);
+
+  /* ----- Voice Agent (Samvaad) skeleton state ----- */
+  const [agentStatus, setAgentStatus] = useState<AgentStatusResponse | null>(null);
+  const [agentTask, setAgentTask] = useState(activeTask || "Study RAG embeddings");
+  const [agentLoading, setAgentLoading] = useState(false);
+  const [agentError, setAgentError] = useState<string | null>(null);
+  const [blueprint, setBlueprint] = useState<AgentBlueprintResponse | null>(null);
+  const [session, setSession] = useState<AgentSessionResponse | null>(null);
+
+  useEffect(() => {
+    if (activeTask.trim()) setAgentTask(activeTask);
+  }, [activeTask]);
+
+  useEffect(() => {
+    let active = true;
+    getAgentStatus()
+      .then((res) => {
+        if (active) setAgentStatus(res);
+      })
+      .catch(() => {
+        // Backend offline or mocked without /agent/status; panel stays usable on click.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function runDocParse() {
+    setDocLoading(true);
+    setDocError(null);
+    try {
+      const job = await submitDocAiParse({
+        file: selectedFile,
+        sampleName,
+        language: docLang,
+        outputFormat: docFormat,
+        contentType: docContentType,
+      });
+      setDocJob(job);
+      const status = await getDocAiStatus(job.job_id);
+      setDocStatus(status);
+      const results = await getDocAiResults(job.job_id, docFormat);
+      setDocResults(results);
+    } catch (err) {
+      setDocError(err instanceof Error ? err.message : "Document AI parse failed");
+    } finally {
+      setDocLoading(false);
+    }
+  }
+
+  async function runAgentBlueprint() {
+    setAgentLoading(true);
+    setAgentError(null);
+    try {
+      const [bp, sess] = await Promise.all([
+        buildAgentBlueprint({
+          character,
+          language,
+          roast_tier: roastTier,
+          task: agentTask.trim() || "Study RAG embeddings",
+          bot_state: botState,
+        }),
+        createAgentSession({
+          character,
+          language,
+          roast_tier: roastTier,
+          task: agentTask.trim() || "Study RAG embeddings",
+          bot_state: botState,
+        }),
+      ]);
+      setBlueprint(bp);
+      setSession(sess);
+    } catch (err) {
+      setAgentError(err instanceof Error ? err.message : "Agent skeleton request failed");
+    } finally {
+      setAgentLoading(false);
+    }
+  }
+
+  async function copySnippet(text: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      onToast(`Copied ${label} ✓`);
+    } catch {
+      onToast("Copy blocked by browser — select text manually");
+    }
+  }
+
+  return (
+    <div className="labs-stack" data-testid="sarvam-labs">
+      <section className="panel labs-hero">
+        <div className="labs-kicker">SARVAM AI ARCHITECTURE SKELETONS · MOCK-READY</div>
+        <h2 className="section-title">SARVAM LABS</h2>
+        <p className="labs-lead">
+          Two official-docs-aligned skeletons wired into FastAPI with zero-credit mock fallback:{" "}
+          <b>Sarvam Document AI</b> (<code>sarvam-vision-v1</code>) for turning PDFs/notes into Lock In steps, and{" "}
+          <b>Sarvam Voice Agents (Samvaad)</b> for real-time accountability calls.
+        </p>
+      </section>
+
+      <div className="labs-grid">
+        {/* ---------- SARVAM DOCUMENT AI SKELETON ---------- */}
+        <section className="panel labs-card" data-testid="doc-ai-panel">
+          <div className="labs-card-head">
+            <div>
+              <span className="labs-badge badge-cyan">SKELETON · DOCUMENT AI</span>
+              <h3 className="labs-card-title">Notes / PDF → Lock In</h3>
+            </div>
+            <code className="labs-model-tag">sarvam-vision-v1</code>
+          </div>
+
+          <p className="muted labs-desc">
+            Maps directly to <code>POST /doc-ai/v1/job/parse</code>, <code>/status</code>, and <code>/results</code>{" "}
+            using <code>api-subscription-key</code>. Upload a PDF/image/DOCX or test with a sample study file.
+          </p>
+
+          <div className="labs-form">
+            <label className="labs-field">
+              <span>Upload document (PDF, PNG, JPG, DOCX)</span>
+              <input
+                type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.docx,.zip"
+                onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+
+            {!selectedFile && (
+              <div className="labs-field">
+                <span>Or pick a sample syllabus</span>
+                <div className="sample-chips">
+                  {SAMPLE_DOCS.map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      className={`filter-chip ${sampleName === name ? "active" : ""}`}
+                      onClick={() => setSampleName(name)}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="labs-row-3">
+              <label className="labs-field">
+                <span>Language</span>
+                <select value={docLang} onChange={(e) => setDocLang(e.target.value)}>
+                  <option value="en-IN">en-IN</option>
+                  <option value="hi-IN">hi-IN</option>
+                  <option value="indic">indic (auto)</option>
+                </select>
+              </label>
+
+              <label className="labs-field">
+                <span>Format</span>
+                <select
+                  value={docFormat}
+                  onChange={(e) => setDocFormat(e.target.value as DocAiOutputFormat)}
+                >
+                  <option value="md">md</option>
+                  <option value="json">json</option>
+                  <option value="html">html</option>
+                </select>
+              </label>
+
+              <label className="labs-field">
+                <span>Content</span>
+                <select
+                  value={docContentType}
+                  onChange={(e) => setDocContentType(e.target.value as DocAiContentType)}
+                >
+                  <option value="mixed">mixed</option>
+                  <option value="printed">printed</option>
+                  <option value="handwritten">handwritten</option>
+                </select>
+              </label>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-neon"
+              onClick={() => void runDocParse()}
+              disabled={docLoading}
+              data-testid="doc-ai-run"
+            >
+              {docLoading ? "Parsing job…" : "📄 Run Document AI Skeleton"}
+            </button>
+          </div>
+
+          {docError && <p className="labs-error">⚠️ {docError}</p>}
+
+          {docJob && docResults && (
+            <div className="labs-output" data-testid="doc-ai-output">
+              <div className="labs-meta-row">
+                <span>
+                  Job: <code>{docJob.job_id}</code>
+                </span>
+                <span>
+                  Status: <b>{docStatus?.status ?? docResults.status}</b>
+                </span>
+                <span>
+                  Source: <b>{docResults.source}</b>
+                </span>
+              </div>
+
+              <pre className="labs-code">{docResults.markdown}</pre>
+
+              <div className="labs-action-bar">
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  onClick={() => onSendTaskToLockIn(docResults.suggested_task)}
+                  data-testid="doc-ai-send-task"
+                >
+                  ⚡ Send to Lock In →
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => void copySnippet(docResults.markdown, "parsed Markdown")}
+                >
+                  Copy Markdown
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* ---------- SARVAM VOICE AGENT (SAMVAAD) SKELETON ---------- */}
+        <section className="panel labs-card" data-testid="agent-panel">
+          <div className="labs-card-head">
+            <div>
+              <span className="labs-badge badge-pink">SKELETON · VOICE AGENT (SAMVAAD)</span>
+              <h3 className="labs-card-title">Accountability Caller Agent</h3>
+            </div>
+            <code className="labs-model-tag">sarvam-conv-ai-sdk</code>
+          </div>
+
+          <p className="muted labs-desc">
+            Uses official <b>Sarvam Voice Agents (Samvaad)</b> (<code>saaras:v4</code> +{" "}
+            <code>sarvam-105b-conversations</code> + <code>bulbul:v4-flash</code>) via <code>X-API-Key</code> and
+            server-side <code>AsyncSamvaadAgent</code>.
+          </p>
+
+          <div className="labs-status-box">
+            <div className="labs-status-line">
+              <span className={`status-dot ${agentStatus?.configured ? "ok" : "mock"}`} />
+              <span>
+                Mode: <b>{agentStatus?.configured ? "Configured (SDK ready)" : "Mock Skeleton"}</b>
+              </span>
+            </div>
+            {agentStatus && agentStatus.missing_env.length > 0 && (
+              <div className="muted labs-env-hint">
+                Optional env vars for live Samvaad: <code>{agentStatus.missing_env.join(", ")}</code>
+              </div>
+            )}
+          </div>
+
+          <div className="labs-form">
+            <label className="labs-field">
+              <span>Accountability task for agent blueprint</span>
+              <input
+                type="text"
+                value={agentTask}
+                onChange={(e) => setAgentTask(e.target.value)}
+                placeholder="e.g. Study RAG embeddings"
+                maxLength={240}
+              />
+            </label>
+
+            <button
+              type="button"
+              className="btn btn-neon"
+              onClick={() => void runAgentBlueprint()}
+              disabled={agentLoading}
+              data-testid="agent-run"
+            >
+              {agentLoading ? "Building blueprint…" : "🤖 Generate Samvaad Blueprint & Session"}
+            </button>
+          </div>
+
+          {agentError && <p className="labs-error">⚠️ {agentError}</p>}
+
+          {blueprint && session && (
+            <div className="labs-output" data-testid="agent-output">
+              <div className="labs-meta-row">
+                <span>
+                  Agent: <b>{blueprint.agent_name}</b>
+                </span>
+                <span>
+                  Speaker: <code>{blueprint.speaker}</code>
+                </span>
+                <span>
+                  Session: <code>{session.session_id}</code>
+                </span>
+              </div>
+
+              <div className="labs-transcript">
+                <div className="labs-sub-label">Simulated Samvaad Call Preview (16 kHz PCM)</div>
+                {session.preview_transcript.map((turn, idx) => (
+                  <div key={idx} className={`labs-turn turn-${turn.role}`}>
+                    <span className="turn-role">{turn.role === "agent" ? "🤖 Agent" : "🧑 You"}</span>
+                    <span>{turn.text}</span>
+                  </div>
+                ))}
+              </div>
+
+              <details className="labs-details">
+                <summary>View Python SDK Skeleton (sarvam-conv-ai-sdk)</summary>
+                <pre className="labs-code">{blueprint.python_sdk_snippet}</pre>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => void copySnippet(blueprint.python_sdk_snippet, "Samvaad Python SDK snippet")}
+                >
+                  Copy Python SDK Snippet
+                </button>
+              </details>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
