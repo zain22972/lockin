@@ -1,8 +1,10 @@
 import type {
   AgentBlueprintResponse,
+  AgentPlanResponse,
   AgentSessionResponse,
   AgentStatusResponse,
   Character,
+  CoopRoomResponse,
   DocAiContentType,
   DocAiOutputFormat,
   DocAiParseResponse,
@@ -13,6 +15,7 @@ import type {
   RoastVoiceResponse,
   TaskRequest,
   TaskResponse,
+  Tier,
 } from "./types";
 
 const API = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
@@ -166,6 +169,100 @@ export function createAgentSession(payload: {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+  });
+}
+
+export function buildAgentPlan(payload: {
+  utterance: string;
+  character: Character;
+  language: Language;
+  roast_tier: RoastTier;
+  bot_state: string;
+}): Promise<AgentPlanResponse> {
+  return request<AgentPlanResponse>("/agent/plan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+/* ----------------- Co-op Lock In Squad Rooms ----------------- */
+
+export function createCoopRoom(payload: {
+  host_name: string;
+  character: Character;
+  tier: Tier;
+  score: number;
+  task: string;
+  steps_done: number;
+  steps_total: number;
+  timer_phase: "idle" | "running" | "paused" | "completed";
+}): Promise<CoopRoomResponse> {
+  return request<CoopRoomResponse>("/coop/rooms", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getCoopRoom(code: string): Promise<CoopRoomResponse> {
+  return request<CoopRoomResponse>(`/coop/rooms/${encodeURIComponent(code)}`, { method: "GET" });
+}
+
+export function joinCoopRoom(
+  code: string,
+  payload: {
+    name: string;
+    character: Character;
+    tier: Tier;
+    score: number;
+    task: string;
+    steps_done: number;
+    steps_total: number;
+    timer_phase: "idle" | "running" | "paused" | "completed";
+  },
+): Promise<CoopRoomResponse> {
+  return request<CoopRoomResponse>(`/coop/rooms/${encodeURIComponent(code)}/join`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function syncCoopMember(
+  code: string,
+  payload: {
+    member_id: string;
+    character?: Character;
+    tier?: Tier;
+    score?: number;
+    task?: string;
+    steps_done?: number;
+    steps_total?: number;
+    timer_phase?: "idle" | "running" | "paused" | "completed";
+  },
+): Promise<CoopRoomResponse> {
+  return request<CoopRoomResponse>(`/coop/rooms/${encodeURIComponent(code)}/sync`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function sendCoopNudge(
+  code: string,
+  payload: { member_id: string; message: string; kind?: string },
+): Promise<CoopRoomResponse> {
+  return request<CoopRoomResponse>(`/coop/rooms/${encodeURIComponent(code)}/nudge`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function addCoopDemoBuddy(code: string): Promise<CoopRoomResponse> {
+  return request<CoopRoomResponse>(`/coop/rooms/${encodeURIComponent(code)}/demo-buddy`, {
+    method: "POST",
   });
 }
 

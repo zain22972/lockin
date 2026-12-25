@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { playBase64Wav, roastVoice, submitTask, submitVoice, voiceBlobSupported } from "./api";
+import { AgenticPlanner } from "./components/AgenticPlanner";
 import { BossFightModal } from "./components/BossFight";
 import { BotDrawer } from "./components/BotDrawer";
 import { CardBinder } from "./components/CardBinder";
 import { CardView } from "./components/CardView";
 import { CheckinDialog } from "./components/CheckinDialog";
+import { CoopRoomPanel } from "./components/CoopRoomPanel";
+import { DEFAULT_PREFLIGHT_ITEMS, LockInChecklist, type PreflightItem } from "./components/LockInChecklist";
 import { Mascot, type MascotAnimation } from "./components/Mascot";
 import { RoastCenter } from "./components/RoastCenter";
 import { RoastToast, type ActiveRoastToast } from "./components/RoastToast";
@@ -83,14 +86,24 @@ import {
 import { appendTranscript, looksLikeExcuse, type TranscriptEntry, type TranscriptKind } from "./lib/transcript";
 import type { TimerPhase } from "./lib/timer";
 import { useDialogFocus } from "./lib/useDialogFocus";
-import { stateName, type Card, type Character, type Progress, type TaskResponse, type Tier } from "./types";
+import {
+  stateName,
+  type AgentPlanResponse,
+  type Card,
+  type Character,
+  type CoopRoomResponse,
+  type Progress,
+  type TaskResponse,
+  type Tier,
+} from "./types";
 
-type Tab = "lockin" | "cards" | "labs" | "roasts" | "stats";
+type Tab = "lockin" | "squad" | "cards" | "labs" | "roasts" | "stats";
 type CardModalMode = "drop" | "inspect";
 type DemoKind = "cooked" | "performative" | "locked";
 type ToastAction = "timer" | FocusTarget;
 
 const QUICK_TASKS = [
+  "Help me make a 30 min chicken biryani cooking plan",
   "Study RAG embeddings, I keep scrolling",
   "Finish DBMS assignment before midnight",
   "Revise OS deadlocks & scheduling notes",
@@ -110,15 +123,23 @@ function readUrlInit() {
   const q = new URLSearchParams(window.location.search);
   const demo = q.get("demo");
   const tabParam = q.get("tab");
+  const roomParam = q.get("room")?.trim().toUpperCase() || null;
+  const resolvedTab: Tab =
+    tabParam === "squad" ||
+    tabParam === "cards" ||
+    tabParam === "labs" ||
+    tabParam === "roasts" ||
+    tabParam === "stats"
+      ? tabParam
+      : roomParam
+        ? "squad"
+        : "lockin";
   return {
     demo: (demo === "cooked" || demo === "performative" || demo === "locked" ? demo : null) as DemoKind | null,
     languageParam: q.get("language"),
     characterParam: q.get("character"),
-    tab: (
-      tabParam === "cards" || tabParam === "labs" || tabParam === "roasts" || tabParam === "stats"
-        ? tabParam
-        : "lockin"
-    ) as Tab,
+    tab: resolvedTab,
+    roomCode: roomParam,
     focus: parseFocusTarget(window.location.search),
     seed: q.get("seed") === "1",
   };
@@ -353,20 +374,31 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState<boolean[]>(() => Array(boot.result?.steps.length ?? 0).fill(false));
+  const [prepChecked, setPrepChecked] = useState<boolean[]>([]);
+  const [customStepDraft, setCustomStepDraft] = useState("");
+  const [preflightItems, setPreflightItems] = useState<PreflightItem[]>(() =>
+    DEFAULT_PREFLIGHT_ITEMS.map((i) => ({ ...i })),
+  );
   const [recording, setRecording] = useState(false);
   const [playing, setPlaying] = useState(false);
 
   /* timer + live tick */
   const [timerStatus, setTimerStatus] = useState<TimerStatus>({ started: false, running: false });
   const [timerPhase, setTimerPhase] = useState<TimerPhase>("idle");
+  const [autoStartCommand, setAutoStartCommand] = useState<{ seq: number; minutes: number } | null>(null);
   const [lastActivityAt, setLastActivityAt] = useState(() => Date.now());
   const [nowTick, setNowTick] = useState(() => Date.now());
+
+  /* multi-person Co-op Squad room */
+  const [coopRoom, setCoopRoom] = useState<CoopRoomResponse | null>(null);
+  const [coopMemberId, setCoopMemberId] = useState<string | null>(null);
 
   /* cards */
   const [cardQueue, setCardQueue] = useState<Card[]>([]);
   const [activeCard, setActiveCard] = useState<Card | null>(null);
   const [packOpen, setPackOpen] = useState(false);
   const [cardModalMode, setCardModalMode] = useState<CardModalMode>("drop");
+  const [cardModalLocked, setCardModalLocked] = useState(false);
   const [lastAuraGain, setLastAuraGain] = useState(0);
 
   /* reminders + check-ins + modals */
@@ -433,6 +465,7 @@ export default function App() {
     teachBackPassed: false,
   });
   const packPanelRef = useRef<HTMLDivElement>(null);
+  const autoStartSeqRef = useRef(0);
   /** True while a dialog/drawer/card reward is on screen — new prompts wait for it to close. */
   const overlayOpenRef = useRef(false);
 
@@ -808,6 +841,8 @@ export default function App() {
     setPlanAt(at);
     setLastActivityAt(at);
     setChecked(Array(res.steps.length).fill(false));
+    setPrepChecked(Array(res.prep_items?.length ?? 0).fill(false));
+    setCustomStepDraft("");
     setError(null);
     setTab("lockin");
     setTeachBackPassed(false);
@@ -942,8 +977,11 @@ export default function App() {
     const gain = tier === "good" ? 40 : tier === "mid" ? 25 : 15;
     // Central card-drop engine (rules for checklist_complete), id per session so reloads never duplicate.
     awardDrop("checklist_complete", `session:${progress.sessions + 1}`, { at });
+    if (coopRoom && coopRoom.member_count >= 2) {
+      awardDrop("coop_session", `coop:${coopRoom.code}:session:${progress.sessions + 1}`, { at: at + 1 });
+    }
     if (nextStreak % STREAK_MILESTONE_EVERY === 0) {
-      awardDrop("streak_milestone", `streak:${nextStreak}`, { at: at + 1 });
+      awardDrop("streak_milestone", `streak:${nextStreak}`, { at: at + 2 });
     }
     setProgress((p) => ({
       ...p,
@@ -994,8 +1032,82 @@ export default function App() {
       !!result && result.steps.length > 0 && next.length === result.steps.length && next.every(Boolean);
     if (all) {
       awardDrop("checklist_complete", `checklist:${planAt || at}`, { at });
+      if (coopRoom && coopRoom.member_count >= 2) {
+        awardDrop("coop_session", `coop:${coopRoom.code}:checklist:${planAt || at}`, { at: at + 1 });
+      }
       setTeachBackReadyAt((prev) => prev ?? at);
       logTranscript("system", "All checklist steps done — card drop + Teach Back unlocked.", at);
+    }
+  }
+
+  function addCustomPlanStep() {
+    const clean = customStepDraft.trim();
+    if (!clean || !result) return;
+    setResult((prev) => (prev ? { ...prev, steps: [...prev.steps, clean] } : prev));
+    setChecked((prev) => [...prev, false]);
+    setCustomStepDraft("");
+    setLastActivityAt(Date.now());
+    logTranscript("system", `Added custom step to Lock In checklist: “${clean}”.`);
+  }
+
+  function togglePreflightItem(id: string) {
+    setPreflightItems((prev) => prev.map((it) => (it.id === id ? { ...it, done: !it.done } : it)));
+    setLastActivityAt(Date.now());
+  }
+
+  function addPreflightItem(text: string) {
+    setPreflightItems((prev) => [...prev, { id: `pf-${Date.now()}`, text, done: false }]);
+    setLastActivityAt(Date.now());
+  }
+
+  function resetPreflightItems() {
+    setPreflightItems(DEFAULT_PREFLIGHT_ITEMS.map((i) => ({ ...i })));
+  }
+
+  function handleLaunchAgentPlan(plan: AgentPlanResponse, autoStartTimer: boolean) {
+    const at = Date.now();
+    logTranscript("user_prompt", plan.utterance, at);
+    const taskRes: TaskResponse = {
+      roast: plan.agent_reply,
+      steps: plan.steps,
+      first_step_done: plan.first_step_done,
+      task_type: plan.category,
+      bot_state: stateLabel,
+      bot_tier: tier,
+      score,
+      source: plan.source,
+      language: plan.language,
+      prep_label: plan.prep_label,
+      prep_items: plan.prep_items,
+      plan_title: plan.title,
+      recommended_timer_minutes: plan.recommended_timer_minutes,
+    };
+    applyResult(taskRes, plan.utterance);
+    patchSettings({ timerMinutes: plan.recommended_timer_minutes });
+    logTranscript(
+      "system",
+      `Agent built ${plan.category} plan “${plan.title}” (${plan.recommended_timer_minutes}m timer, ${plan.prep_items.length} prep items).`,
+      at + 2,
+    );
+    if (autoStartTimer) {
+      autoStartSeqRef.current += 1;
+      setAutoStartCommand({ seq: autoStartSeqRef.current, minutes: plan.recommended_timer_minutes });
+      logTranscript("system", `Agent started your ${plan.recommended_timer_minutes}-minute Focus Timer automatically.`, at + 3);
+    }
+    window.setTimeout(() => {
+      document.querySelector(".result-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 100);
+  }
+
+  const handleCoopRoomChange = useCallback((nextRoom: CoopRoomResponse | null, nextMemberId: string | null) => {
+    setCoopRoom(nextRoom);
+    setCoopMemberId(nextMemberId);
+  }, []);
+
+  function handleClaimStarterPack() {
+    const card = awardDrop("checklist_complete", "starter:pack");
+    if (card) {
+      logTranscript("system", `Free Starter Pack claimed — pulled ${card.rarity} “${card.name}”!`);
     }
   }
 
@@ -1033,12 +1145,14 @@ export default function App() {
   function closeActiveCard() {
     setActiveCard(null);
     setPackOpen(false);
+    setCardModalLocked(false);
     setLastAuraGain(0);
   }
 
-  function inspectBinderCard(card: Card) {
+  function inspectBinderCard(card: Card, opts?: { locked?: boolean }) {
     setLastAuraGain(0);
     setCardModalMode("inspect");
+    setCardModalLocked(!!opts?.locked);
     setActiveCard(card);
     setPackOpen(true);
   }
@@ -1135,7 +1249,7 @@ export default function App() {
 
       {/* ---------- TABS ---------- */}
       <nav className="tabs" role="tablist" aria-label="LOCK IN sections">
-        {(["lockin", "cards", "labs", "roasts", "stats"] as Tab[]).map((t) => (
+        {(["lockin", "squad", "cards", "labs", "roasts", "stats"] as Tab[]).map((t) => (
           <button
             key={t}
             type="button"
@@ -1146,13 +1260,15 @@ export default function App() {
           >
             {t === "lockin"
               ? "🔒 Lock In"
-              : t === "cards"
-                ? `🃏 Cards${progress.cards.length ? ` ${progress.cards.length}` : ""}`
-                : t === "labs"
-                  ? "🧪 Labs"
-                  : t === "roasts"
-                    ? "🔔 Roasts"
-                    : "📊 Stats"}
+              : t === "squad"
+                ? `👥 Squad${coopRoom ? ` ${coopRoom.member_count}` : ""}`
+                : t === "cards"
+                  ? `🃏 Cards${progress.cards.length ? ` ${progress.cards.length}` : ""}`
+                  : t === "labs"
+                    ? "🧪 Labs"
+                    : t === "roasts"
+                      ? "🔔 Roasts"
+                      : "📊 Stats"}
           </button>
         ))}
       </nav>
@@ -1169,6 +1285,18 @@ export default function App() {
       {/* ---------- LOCK IN TAB ---------- */}
       {tab === "lockin" && (
         <>
+          {coopRoom && (
+            <div className="coop-banner-mini" data-testid="coop-live-banner">
+              <span>
+                👥 Co-op Room <b>{coopRoom.code}</b> · {coopRoom.member_count} locked in · ⚡ Squad Aura{" "}
+                {coopRoom.squad_aura}
+              </span>
+              <button type="button" className="btn btn-ghost coop-banner-btn" onClick={() => setTab("squad")}>
+                Open Squad →
+              </button>
+            </div>
+          )}
+
           <section className={`stage tier-${tier} char-${character}`} data-testid="stage">
             <div className="state-badge">
               <span className={`tier-dot tier-dot-${tier}`} />
@@ -1205,11 +1333,33 @@ export default function App() {
           {result && !loading && (
             <section className="panel result-panel">
               <div className="result-head">
-                <h2 className="section-title">YOUR LOCK IN PLAN</h2>
+                <h2 className="section-title">{result.plan_title ? result.plan_title.toUpperCase() : "YOUR LOCK IN PLAN"}</h2>
                 <button className="voice-btn" onClick={() => void playCoach()} disabled={playing} type="button">
                   {playing ? "🔊 Playing…" : "▶ Play roast voice"}
                 </button>
               </div>
+
+              {result.prep_items && result.prep_items.length > 0 && (
+                <div className="plan-prep-box" data-testid="plan-prep-box">
+                  <div className="plan-prep-label">{result.prep_label ?? "Prep & Ingredients"}</div>
+                  <ul className="plan-prep-list">
+                    {result.prep_items.map((item, idx) => (
+                      <li key={idx} className={prepChecked[idx] ? "prep-done" : ""}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={!!prepChecked[idx]}
+                            onChange={() =>
+                              setPrepChecked((prev) => prev.map((v, i) => (i === idx ? !v : v)))
+                            }
+                          />
+                          <span>{item}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {result.steps.length > 0 && (
                 <div className="steps-progress" aria-label="Checklist progress">
@@ -1238,6 +1388,34 @@ export default function App() {
                   </li>
                 ))}
               </ul>
+
+              <div className="checklist-add-row plan-add-step">
+                <input
+                  type="text"
+                  className="checklist-add-input"
+                  value={customStepDraft}
+                  onChange={(e) => setCustomStepDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addCustomPlanStep();
+                    }
+                  }}
+                  placeholder="Add a custom step to this Lock In checklist…"
+                  maxLength={140}
+                  aria-label="Add custom step to plan"
+                  data-testid="plan-add-step-input"
+                />
+                <button
+                  type="button"
+                  className="btn btn-ghost checklist-add-btn"
+                  onClick={addCustomPlanStep}
+                  disabled={!customStepDraft.trim()}
+                  data-testid="plan-add-step-btn"
+                >
+                  + Step
+                </button>
+              </div>
 
               <div className="first-step">
                 <div className="first-step-label">FIRST STEP — DO THIS RIGHT NOW</div>
@@ -1284,7 +1462,17 @@ export default function App() {
             onMinutesChange={(m) => patchSettings({ timerMinutes: m })}
             onStateChange={handleTimerState}
             onPhaseChange={setTimerPhase}
+            autoStartCommand={autoStartCommand}
           />
+
+          {!result && !loading && (
+            <LockInChecklist
+              items={preflightItems}
+              onToggle={togglePreflightItem}
+              onAdd={addPreflightItem}
+              onReset={resetPreflightItems}
+            />
+          )}
 
           {/* task composer */}
           <section className="composer-wrap">
@@ -1340,13 +1528,45 @@ export default function App() {
             )}
           </section>
 
+          <AgenticPlanner
+            character={character}
+            language={language}
+            roastTier={roastTier}
+            botState={stateLabel}
+            onLaunchPlan={handleLaunchAgentPlan}
+            onToast={showPlainToast}
+          />
+
           <TranscriptPanel entries={transcript} />
         </>
       )}
 
+      {/* ---------- CO-OP SQUAD TAB ---------- */}
+      {tab === "squad" && (
+        <CoopRoomPanel
+          room={coopRoom}
+          memberId={coopMemberId}
+          initialRoomCode={url.roomCode}
+          character={character}
+          tier={tier}
+          score={score}
+          activeTask={activeTask}
+          stepsDone={result ? checked.filter(Boolean).length : preflightItems.filter((i) => i.done).length}
+          stepsTotal={result ? result.steps.length : preflightItems.length}
+          timerPhase={timerPhase}
+          onRoomChange={handleCoopRoomChange}
+          onToast={showPlainToast}
+        />
+      )}
+
       {/* ---------- CARDS TAB ---------- */}
       {tab === "cards" && (
-        <CardBinder cards={progress.cards} onInspect={inspectBinderCard} />
+        <CardBinder
+          cards={progress.cards}
+          onInspect={inspectBinderCard}
+          starterClaimed={awardedIds.includes("starter:pack")}
+          onClaimStarterPack={handleClaimStarterPack}
+        />
       )}
 
       {/* ---------- SARVAM LABS TAB (DOCUMENT AI + VOICE AGENT SKELETONS) ---------- */}
@@ -1531,14 +1751,23 @@ export default function App() {
             ) : (
               <div className="pack-revealed">
                 <div className={`pack-reveal rarity-${activeCard.rarity.toLowerCase()}`}>
-                  <CardView card={activeCard} interactive />
+                  <CardView card={activeCard} locked={cardModalLocked} interactive={!cardModalLocked} />
                 </div>
                 <h2 className={`pack-rarity-text rar-${activeCard.rarity.toLowerCase()}`} id="pack-title">
-                  {cardModalMode === "inspect"
-                    ? `${activeCard.name.toUpperCase()} · ${activeCard.rarity.toUpperCase()}`
-                    : `${activeCard.rarity.toUpperCase()} PULL!`}
+                  {cardModalLocked
+                    ? `LOCKED · ${activeCard.rarity.toUpperCase()}`
+                    : cardModalMode === "inspect"
+                      ? `${activeCard.name.toUpperCase()} · ${activeCard.rarity.toUpperCase()}`
+                      : `${activeCard.rarity.toUpperCase()} PULL!`}
                 </h2>
-                <ShareRow text={cardShareText(activeCard)} onToast={showPlainToast} />
+                {cardModalLocked ? (
+                  <div className="unlock-preview-box">
+                    <div className="unlock-preview-kicker">HOW TO UNLOCK THIS CARD</div>
+                    <p>{activeCard.unlockHint ?? "Complete Lock In sessions, checklists, Teach Back, or Co-op sprints."}</p>
+                  </div>
+                ) : (
+                  <ShareRow text={cardShareText(activeCard)} onToast={showPlainToast} />
+                )}
                 <button type="button" className="btn btn-neon" onClick={closeActiveCard}>
                   {cardModalMode === "inspect" ? "BACK TO BINDER" : "ADD TO BINDER ✓"}
                 </button>

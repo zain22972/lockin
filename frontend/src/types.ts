@@ -18,6 +18,11 @@ export interface TaskResponse {
   language?: Language;
   transcript?: string;
   transcript_source?: string;
+  /** Optional structured prep / ingredients list (populated by Agentic Plan Builder). */
+  prep_label?: string;
+  prep_items?: string[];
+  plan_title?: string;
+  recommended_timer_minutes?: number;
 }
 
 export interface TaskRequest {
@@ -136,6 +141,64 @@ export interface AgentSessionResponse {
   skeleton: boolean;
 }
 
+export type PlanCategory = "cooking" | "study" | "coding" | "writing" | "fitness" | "errand" | "general";
+
+export interface AgentPlanAction {
+  tool: string;
+  label: string;
+  args: Record<string, unknown>;
+}
+
+export interface AgentPlanResponse {
+  plan_id: string;
+  utterance: string;
+  title: string;
+  category: PlanCategory;
+  agent_reply: string;
+  prep_label: string;
+  prep_items: string[];
+  steps: string[];
+  first_step_done: string;
+  recommended_timer_minutes: number;
+  agent_actions: AgentPlanAction[];
+  language: Language;
+  source: string;
+}
+
+export interface CoopMember {
+  id: string;
+  name: string;
+  is_host: boolean;
+  is_demo: boolean;
+  character: Character;
+  tier: Tier;
+  score: number;
+  task: string;
+  steps_done: number;
+  steps_total: number;
+  timer_phase: "idle" | "running" | "paused" | "completed";
+  updated_at: string;
+}
+
+export interface CoopNudge {
+  id: string;
+  sender: string;
+  text: string;
+  kind: string;
+  at: string;
+}
+
+export interface CoopRoomResponse {
+  code: string;
+  member_id?: string;
+  created_at: string;
+  updated_at: string;
+  members: CoopMember[];
+  member_count: number;
+  squad_aura: number;
+  nudges: CoopNudge[];
+}
+
 export interface Card {
   id: string;
   name: string;
@@ -149,6 +212,8 @@ export interface Card {
   /** Optional Series 1 catalog metadata (backward-compatible with stored v2 cards). */
   catalogId?: string;
   seriesNumber?: number;
+  series?: 1 | 2;
+  emblem?: string;
   tagline?: string;
   unlockHint?: string;
   eventType?: string;

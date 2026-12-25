@@ -1,0 +1,396 @@
+import { useEffect, useState } from "react";
+import {
+  addCoopDemoBuddy,
+  createCoopRoom,
+  getCoopRoom,
+  joinCoopRoom,
+  sendCoopNudge,
+  syncCoopMember,
+} from "../api";
+import type { Character, CoopRoomResponse, Tier } from "../types";
+import { Mascot } from "./Mascot";
+
+interface CoopRoomPanelProps {
+  room: CoopRoomResponse | null;
+  memberId: string | null;
+  initialRoomCode?: string | null;
+  character: Character;
+  tier: Tier;
+  score: number;
+  activeTask: string;
+  stepsDone: number;
+  stepsTotal: number;
+  timerPhase: "idle" | "running" | "paused" | "completed";
+  onRoomChange: (room: CoopRoomResponse | null, memberId: string | null) => void;
+  onToast: (msg: string) => void;
+}
+
+const QUICK_NUDGES = [
+  "Lock in! 🔒",
+  "Phone down, step 1 now 📱",
+  "We're actually cooking 🔥",
+  "5 mins left — finish strong ⚡",
+];
+
+export function CoopRoomPanel({
+  room,
+  memberId,
+  initialRoomCode,
+  character,
+  tier,
+  score,
+  activeTask,
+  stepsDone,
+  stepsTotal,
+  timerPhase,
+  onRoomChange,
+  onToast,
+}: CoopRoomPanelProps) {
+  const [displayName, setDisplayName] = useState("Zain");
+  const [joinCode, setJoinCode] = useState(initialRoomCode ?? "");
+  const [nudgeText, setNudgeText] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialRoomCode && !joinCode) setJoinCode(initialRoomCode);
+  }, [initialRoomCode, joinCode]);
+
+  // Poll live room state every 5 seconds while inside a room so buddies see updates
+  useEffect(() => {
+    if (!room?.code) return;
+    const code = room.code;
+    const id = window.setInterval(() => {
+      void getCoopRoom(code)
+        .then((fresh) => onRoomChange(fresh, memberId))
+        .catch(() => {
+          /* ignore transient poll error */
+        });
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [room?.code, memberId, onRoomChange]);
+
+  // Push local status updates (task, checklist progress, timer phase, score) to the room
+  useEffect(() => {
+    if (!room?.code || !memberId) return;
+    const code = room.code;
+    const timer = window.setTimeout(() => {
+      void syncCoopMember(code, {
+        member_id: memberId,
+        character,
+        tier,
+        score,
+        task: activeTask || "Getting ready to lock in",
+        steps_done: stepsDone,
+        steps_total: stepsTotal,
+        timer_phase: timerPhase,
+      })
+        .then((fresh) => onRoomChange(fresh, memberId))
+        .catch(() => {
+          /* ignore background sync failure */
+        });
+    }, 350);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room?.code, memberId, character, tier, score, activeTask, stepsDone, stepsTotal, timerPhase]);
+
+  async function handleCreateRoom() {
+    setLoading(true);
+    setError(null);
+    try {
+      const created = await createCoopRoom({
+        host_name: displayName.trim() || "Host",
+        character,
+        tier,
+        score,
+        task: activeTask || "Getting ready to lock in",
+        steps_done: stepsDone,
+        steps_total: stepsTotal,
+        timer_phase: timerPhase,
+      });
+      onRoomChange(created, created.member_id ?? created.members[0]?.id ?? null);
+      onToast(`Room ${created.code} created — share the invite link so someone else can join!`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create Co-op room.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleJoinRoom() {
+    const code = joinCode.trim().toUpperCase();
+    if (!code) {
+      setError("Enter a room code like LOCK-A1B2 first.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const joined = await joinCoopRoom(code, {
+        name: displayName.trim() || "Buddy",
+        character,
+        tier,
+        score,
+        task: activeTask || "Joining squad sprint",
+        steps_done: stepsDone,
+        steps_total: stepsTotal,
+        timer_phase: timerPhase,
+      });
+      onRoomChange(joined, joined.member_id ?? null);
+      onToast(`Joined Co-op Squad Room ${joined.code}!`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Room not found — check the code and try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleAddDemoBuddy() {
+    if (!room) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const updated = await addCoopDemoBuddy(room.code);
+      onRoomChange(updated, memberId);
+      onToast("Buddy joined your Lock In room — finish a session together for a Series 2 Squad Card Drop!");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add demo buddy.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleSendNudge(text: string) {
+    if (!room || !memberId || !text.trim()) return;
+    setError(null);
+    try {
+      const updated = await sendCoopNudge(room.code, {
+        member_id: memberId,
+        message: text.trim(),
+        kind: "hype",
+      });
+      onRoomChange(updated, memberId);
+      setNudgeText("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send squad nudge.");
+    }
+  }
+
+  async function copyInviteLink() {
+    if (!room) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", "squad");
+    url.searchParams.set("room", room.code);
+    try {
+      await navigator.clipboard.writeText(url.toString());
+      onToast(`Invite link copied! Send ${room.code} to a friend.`);
+    } catch {
+      onToast(`Share code: ${room.code}`);
+    }
+  }
+
+  return (
+    <div className="coop-stack" data-testid="coop-panel">
+      <section className="panel coop-hero">
+        <div className="coop-kicker">MULTI-PERSON CO-OP · BODY-DOUBLING SQUAD</div>
+        <h2 className="section-title">CO-OP LOCK IN ROOMS</h2>
+        <p className="muted coop-lead">
+          Invite another person to lock in side-by-side with a live room code, shared squad aura, checklist sync, and
+          real-time roast nudges. Completing a checklist or timer with 2+ people drops a <b>Series 2 Squad Card</b>!
+        </p>
+
+        {!room ? (
+          <div className="coop-lobby">
+            <label className="labs-field">
+              <span>Your squad display name</span>
+              <input
+                type="text"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="e.g. Zain"
+                maxLength={32}
+                data-testid="coop-name-input"
+              />
+            </label>
+
+            <div className="coop-lobby-grid">
+              <div className="coop-lobby-card">
+                <h3>Start a New Room</h3>
+                <p className="muted">Generate a shareable room code &amp; invite link in one tap.</p>
+                <button
+                  type="button"
+                  className="btn btn-neon"
+                  onClick={() => void handleCreateRoom()}
+                  disabled={loading}
+                  data-testid="coop-create-btn"
+                >
+                  {loading ? "Creating…" : "🚀 Create Lock In Room"}
+                </button>
+              </div>
+
+              <div className="coop-lobby-card">
+                <h3>Join Someone Else’s Room</h3>
+                <div className="coop-join-row">
+                  <input
+                    type="text"
+                    value={joinCode}
+                    onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                    placeholder="LOCK-XXXX"
+                    maxLength={12}
+                    data-testid="coop-join-input"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-gold"
+                    onClick={() => void handleJoinRoom()}
+                    disabled={loading || !joinCode.trim()}
+                    data-testid="coop-join-btn"
+                  >
+                    Join →
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="coop-active-bar" data-testid="coop-active-room">
+            <div className="coop-code-block">
+              <span className="coop-code-label">LIVE ROOM CODE</span>
+              <strong className="coop-code-val" data-testid="coop-room-code">
+                {room.code}
+              </strong>
+            </div>
+            <div className="coop-room-stats">
+              <span className="pill pill-aura">⚡ Squad Aura {room.squad_aura}</span>
+              <span className="pill pill-streak">👥 {room.member_count} in room</span>
+            </div>
+            <div className="coop-room-actions">
+              <button type="button" className="btn btn-gold" onClick={() => void copyInviteLink()}>
+                📋 Copy Invite Link
+              </button>
+              <button
+                type="button"
+                className="btn btn-neon"
+                onClick={() => void handleAddDemoBuddy()}
+                disabled={loading || room.member_count >= 6}
+                data-testid="coop-demo-buddy-btn"
+              >
+                + Add Demo Buddy
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => onRoomChange(null, null)}
+              >
+                Leave
+              </button>
+            </div>
+          </div>
+        )}
+
+        {error && <p className="labs-error">⚠️ {error}</p>}
+      </section>
+
+      {room && (
+        <>
+          <section className="panel">
+            <div className="result-head">
+              <h3 className="section-title">SQUAD ROSTER ({room.member_count})</h3>
+              {room.member_count >= 2 && (
+                <span className="coop-bonus-badge">🃏 Series 2 Squad Drop Armed!</span>
+              )}
+            </div>
+
+            <div className="coop-roster" data-testid="coop-roster">
+              {room.members.map((m) => {
+                const pct = m.steps_total > 0 ? Math.round((m.steps_done / m.steps_total) * 100) : 0;
+                return (
+                  <div
+                    key={m.id}
+                    className={`coop-member-card tier-${m.tier} ${m.id === memberId ? "is-me" : ""}`}
+                    data-testid="coop-member"
+                  >
+                    <div className="coop-member-avatar">
+                      <Mascot
+                        tier={m.tier}
+                        character={m.character}
+                        animation={m.timer_phase === "running" ? "focus" : "idle"}
+                        className="coop-mascot"
+                      />
+                    </div>
+                    <div className="coop-member-info">
+                      <div className="coop-member-name-row">
+                        <strong>{m.name}</strong>
+                        {m.is_host && <span className="coop-tag">HOST</span>}
+                        {m.id === memberId && <span className="coop-tag tag-me">YOU</span>}
+                        {m.is_demo && <span className="coop-tag tag-demo">BUDDY</span>}
+                      </div>
+                      <div className="coop-member-task">{m.task}</div>
+                      <div className="coop-member-meta">
+                        <span>💪 {m.score}</span>
+                        <span>
+                          ⏱ {m.timer_phase === "running" ? "FOCUSING" : m.timer_phase.toUpperCase()}
+                        </span>
+                        <span>
+                          ✓ {m.steps_done}/{m.steps_total} steps
+                        </span>
+                      </div>
+                      <div className="steps-progress-bar coop-mini-bar">
+                        <div className="steps-progress-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="panel">
+            <h3 className="section-title">SQUAD NUDGES</h3>
+            <div className="coop-quick-nudges">
+              {QUICK_NUDGES.map((msg) => (
+                <button
+                  key={msg}
+                  type="button"
+                  className="quick-task-chip"
+                  onClick={() => void handleSendNudge(msg)}
+                >
+                  {msg}
+                </button>
+              ))}
+            </div>
+            <div className="coop-nudge-form">
+              <input
+                type="text"
+                value={nudgeText}
+                onChange={(e) => setNudgeText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && nudgeText.trim()) void handleSendNudge(nudgeText);
+                }}
+                placeholder="Send a custom hype or roast nudge to your squad…"
+                maxLength={140}
+                data-testid="coop-nudge-input"
+              />
+              <button
+                type="button"
+                className="btn btn-neon"
+                onClick={() => void handleSendNudge(nudgeText)}
+                disabled={!nudgeText.trim()}
+                data-testid="coop-nudge-send"
+              >
+                Send
+              </button>
+            </div>
+            <ul className="coop-nudge-feed" data-testid="coop-nudge-feed">
+              {room.nudges.map((n) => (
+                <li key={n.id} className={`coop-nudge-item kind-${n.kind}`}>
+                  <b>{n.sender}</b>: {n.text}
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

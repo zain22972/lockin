@@ -38,6 +38,8 @@ interface Props {
   /** Fires only when started/running change, so the parent can watch for procrastination. */
   onStateChange?: (started: boolean, running: boolean) => void;
   onPhaseChange?: (phase: TimerPhase) => void;
+  /** Optional imperative command from the Agentic Planner to set minutes and immediately start. */
+  autoStartCommand?: { seq: number; minutes: number } | null;
 }
 
 const RING_RADIUS = 54;
@@ -60,6 +62,7 @@ export function FocusTimer({
   onMinutesChange,
   onStateChange,
   onPhaseChange,
+  autoStartCommand,
 }: Props) {
   const [timer, setTimer] = useState<TimerState>(() => createTimer(initialMinutes));
   const [minutes, setMinutes] = useState(initialMinutes);
@@ -68,6 +71,7 @@ export function FocusTimer({
   const [customError, setCustomError] = useState<string | null>(null);
 
   const completedFiredRef = useRef(false);
+  const lastAutoSeqRef = useRef<number>(0);
   const phase = timer.phase;
   const running = phase === "running";
   const started = phase === "running" || phase === "paused" || phase === "completed";
@@ -91,6 +95,22 @@ export function FocusTimer({
     setCustom(String(initialMinutes));
     setTimer(createTimer(initialMinutes));
   }, [initialMinutes, minutes, phase]);
+
+  // Agentic planner command: set recommended duration and start immediately.
+  useEffect(() => {
+    if (!autoStartCommand || autoStartCommand.seq === lastAutoSeqRef.current) return;
+    lastAutoSeqRef.current = autoStartCommand.seq;
+    const mins = Math.max(1, Math.min(180, Math.round(autoStartCommand.minutes)));
+    const stamp = Date.now();
+    completedFiredRef.current = false;
+    setMinutes(mins);
+    setCustom(String(mins));
+    setCustomError(null);
+    setNow(stamp);
+    setTimer(startTimer(createTimer(mins), stamp));
+    onMinutesChange?.(mins);
+    startRef.current?.();
+  }, [autoStartCommand, onMinutesChange]);
 
   // Wall-clock tick. Remaining time is always derived from timestamps, so throttled
   // background tabs catch up instantly instead of drifting.
