@@ -1,4 +1,4 @@
-import type { Character, Language, RoastVoiceResponse, TaskRequest, TaskResponse } from "./types";
+import type { Character, Language, RoastTier, RoastVoiceResponse, TaskRequest, TaskResponse } from "./types";
 
 const API = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 const TIMEOUT_MS = 60000;
@@ -15,6 +15,7 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
     return (await res.json()) as T;
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
+      // eslint-disable-next-line preserve-caught-error -- Error.cause needs ES2022 lib; tsconfig targets ES2020.
       throw new Error("Request timed out — is the backend running at " + API + "?");
     }
     throw err;
@@ -43,15 +44,36 @@ export function submitVoice(blob: Blob, params: Omit<TaskRequest, "task">): Prom
     streak: String(params.streak),
     language: params.language,
   });
+  if (params.roast_tier) q.set("roast_tier", params.roast_tier);
+  if (params.persona) q.set("persona", params.persona);
   return request<TaskResponse>(`/voice-task?${q.toString()}`, { method: "POST", body: form });
 }
 
-/** Bulbul locale is derived server-side from `language` (Hyderabadi/Hinglish/Hindi hi-IN, English en-IN). */
-export function roastVoice(text: string, language: Language = "hyderabadi"): Promise<RoastVoiceResponse> {
+export interface RoastVoiceOptions {
+  character?: Character;
+  persona?: string;
+  roastTier?: RoastTier;
+  speaker?: string;
+}
+
+/**
+ * Bulbul locale is derived server-side from `language` (Hyderabadi/Hinglish/Hindi hi-IN, English en-IN).
+ * Part 5 adds the documented Bulbul speaker for the bot's gender + language and the persona/tier.
+ */
+export function roastVoice(
+  text: string,
+  language: Language = "hyderabadi",
+  opts: RoastVoiceOptions = {},
+): Promise<RoastVoiceResponse> {
+  const body: Record<string, string> = { text, language };
+  if (opts.character) body.character = opts.character;
+  if (opts.persona) body.persona = opts.persona;
+  if (opts.roastTier) body.roast_tier = opts.roastTier;
+  if (opts.speaker) body.speaker = opts.speaker;
   return request<RoastVoiceResponse>("/roast-voice", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, language }),
+    body: JSON.stringify(body),
   });
 }
 

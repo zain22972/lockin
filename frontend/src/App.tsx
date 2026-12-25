@@ -1,50 +1,93 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { playBase64Wav, roastVoice, submitTask, submitVoice, voiceBlobSupported } from "./api";
+import { BossFightModal } from "./components/BossFight";
+import { BotDrawer } from "./components/BotDrawer";
 import { CardView } from "./components/CardView";
-import { Mascot } from "./components/Mascot";
+import { CheckinDialog } from "./components/CheckinDialog";
+import { Mascot, type MascotAnimation } from "./components/Mascot";
 import { RoastCenter } from "./components/RoastCenter";
 import { RoastToast, type ActiveRoastToast } from "./components/RoastToast";
+import { TeachBackModal } from "./components/TeachBack";
 import { FocusTimer, type TimerStatus } from "./components/Timer";
+import { TranscriptPanel } from "./components/TranscriptPanel";
 import {
-  DEFAULT_LANGUAGE,
-  LANGUAGES,
-  LANGUAGE_LABEL,
-  LANGUAGE_NAME,
-  defaultBubble,
-  normalizeLanguage,
-  type Language,
-} from "./lib/language";
+  CHECKIN_CONFIG,
+  MOMENTUM_CONFIG,
+  STREAK_MILESTONE_EVERY,
+  parseFocusTarget,
+  personaFor,
+  speakerFor,
+  type CardDropEventType,
+  type FocusTarget,
+} from "./lib/config";
+import {
+  checkinCopy,
+  checkinDue,
+  checklistNudgeDue,
+  clearPendingCheckin,
+  createCheckinState,
+  markCheckinAnswered,
+  markCheckinPrompt,
+  markChecklistNudge,
+  markTeachBackPrompt,
+  teachBackDue,
+  type CheckinState,
+} from "./lib/checkins";
+import { awardCard } from "./lib/cards";
+import { LANGUAGE_NAME, defaultBubble, normalizeLanguage, type Language } from "./lib/language";
+import {
+  applyMomentumEvent,
+  createMomentum,
+  momentumHistory,
+  resolveMomentum,
+  type MomentumEventType,
+  type MomentumState,
+} from "./lib/momentum";
 import {
   AUTO_RULES,
   autoGate,
   browserNotificationPermission,
   buildReminder,
+  formatClock,
   loadReminderHistory,
   loadReminderSettings,
   requestBrowserNotificationPermission,
   saveReminderHistory,
   saveReminderSettings,
   showBrowserReminder,
+  taskLabel,
+  toneForTier,
   type NotificationSupport,
   type Reminder,
   type ReminderScenario,
   type ReminderSettings,
 } from "./lib/notifications";
 import {
-  computeScore,
-  makeCard,
-  stateName,
-  tierFromScore,
-  type Card,
-  type Character,
-  type Progress,
-  type TaskResponse,
-  type Tier,
-} from "./types";
+  loadAppSettings,
+  loadAwardedEvents,
+  loadMomentum,
+  loadProgress,
+  loadTranscript,
+  loadWardrobe,
+  saveAppSettings,
+  saveAwardedEvents,
+  saveMomentum,
+  saveProgress,
+  saveTranscript,
+  saveWardrobe,
+  type AppSettings,
+  type BotWardrobe,
+} from "./lib/storage";
+import { appendTranscript, looksLikeExcuse, type TranscriptEntry, type TranscriptKind } from "./lib/transcript";
+import type { TimerPhase } from "./lib/timer";
+import { useDialogFocus } from "./lib/useDialogFocus";
+import { stateName, type Card, type Character, type Progress, type TaskResponse, type Tier } from "./types";
 
 type Tab = "lockin" | "cards" | "roasts" | "stats";
+type DemoKind = "cooked" | "performative" | "locked";
+type ToastAction = "timer" | FocusTarget;
 
-const STORAGE_KEY = "lockin_progress_v1";
+/* ------------------------------- bootstrap -------------------------------- */
 
 function localDateKey(date: Date = new Date()): string {
   const y = date.getFullYear();
@@ -52,70 +95,61 @@ function localDateKey(date: Date = new Date()): string {
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
-function loadProgress(): Progress {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const p = JSON.parse(raw) as Progress;
-      if (typeof p.aura === "number" && typeof p.streak === "number" && Array.isArray(p.cards)) return p;
-    }
-  } catch {
-    /* corrupted storage -> fresh */
-  }
-  const fresh: Progress = { aura: 0, streak: 0, sessions: 0, cards: [] };
-  // Optional demo seed for collection screenshots: ?seed=1
-  if (new URLSearchParams(window.location.search).get("seed") === "1") {
-    const sample = (name: string, tier: Tier, character: Character, rarity: Card["rarity"], hp: number, type: string, moves: string[]) => ({
-      id: `${name}-${character}`,
-      name,
-      character,
-      tier,
-      rarity,
-      hp,
-      type,
-      moves,
-      earnedAt: Date.now(),
-    });
-    fresh.aura = 185;
-    fresh.streak = 3;
-    fresh.sessions = 4;
-    fresh.lastSessionDate = localDateKey();
-    fresh.cards = [
-      sample("Cooked Bot", "bad", "male", "Common", 30, "Chaos", ["Larp Callout", "Doomscroll Detector", "Reality Check"]),
-      sample("Performative Girlie", "mid", "female", "Rare", 55, "Showbiz", ["Fake Busy", "Aesthetic Plan", "Coffee Boost"]),
-      sample("Girl Boss", "good", "female", "Legendary", 100, "Focus", ["Deep Focus", "Aura Farm", "Lock In"]),
-      sample("Locked In Bot", "good", "male", "Epic", 90, "Focus", ["Deep Focus", "Aura Farm", "Lock In"]),
-    ];
-  }
-  return fresh;
-}
 
-function readInit() {
+function readUrlInit() {
   const q = new URLSearchParams(window.location.search);
   const demo = q.get("demo");
-  const urlChar = q.get("character");
-  const character: Character = urlChar === "female" ? "female" : "male";
   const tabParam = q.get("tab");
-  const init = {
-    // Demo seed copy is English, so demo URLs show English selected; normal runs default to Hyderabadi.
-    language: (demo ? "english" : normalizeLanguage(q.get("language") ?? DEFAULT_LANGUAGE)) as Language,
-    character,
-    roastIntensity: 50,
-    swearFilter: true,
+  return {
+    demo: (demo === "cooked" || demo === "performative" || demo === "locked" ? demo : null) as DemoKind | null,
+    languageParam: q.get("language"),
+    characterParam: q.get("character"),
+    tab: (tabParam === "cards" || tabParam === "roasts" || tabParam === "stats" ? tabParam : "lockin") as Tab,
+    focus: parseFocusTarget(window.location.search),
+    seed: q.get("seed") === "1",
+  };
+}
+type UrlInit = ReturnType<typeof readUrlInit>;
+
+function demoState(demo: DemoKind, character: Character) {
+  const base: {
+    done: number;
+    delayed: number;
+    streak: number;
+    roastIntensity: number;
+    tier: Tier;
+    momentumScore: number;
+    result: TaskResponse;
+  } = {
     done: 0,
     delayed: 0,
     streak: 0,
-    result: null as TaskResponse | null,
-    activeTask: "",
-    planAt: 0,
-    tab: (tabParam === "cards" || tabParam === "roasts" || tabParam === "stats" ? tabParam : "lockin") as Tab,
+    roastIntensity: 50,
+    tier: "mid",
+    momentumScore: 60,
+    result: {
+      roast: "",
+      steps: [],
+      first_step_done: "",
+      task_type: "lockin",
+      bot_state: "",
+      bot_tier: "mid",
+      score: 0,
+      source: "demo",
+    },
   };
   if (demo === "cooked") {
-    init.delayed = 3;
-    init.roastIntensity = 80;
-    init.result = {
+    base.delayed = 3;
+    base.roastIntensity = 80;
+    base.tier = "bad";
+    base.momentumScore = 22;
+    base.result = {
       roast: "Bro you've been 'about to start' for 3 hours. That's not planning, that's larping.",
-      steps: ["Open your RAG notes and read one paragraph.", "Write one sentence on what an embedding stores.", "Set a 10-minute timer and review your notes."],
+      steps: [
+        "Open your RAG notes and read one paragraph.",
+        "Write one sentence on what an embedding stores.",
+        "Set a 10-minute timer and review your notes.",
+      ],
       first_step_done: "Cover one small section of it, then summarize it in 5 bullet notes",
       task_type: "summary",
       bot_state: stateName("bad", character),
@@ -124,7 +158,7 @@ function readInit() {
       source: "demo",
     };
   } else if (demo === "performative") {
-    init.result = {
+    base.result = {
       roast: "You're doing busy-work around the task, not the task. I see you.",
       steps: ["Put the phone in another room.", "Open the task file and read the prompt once.", "Write the ugliest first draft and send it."],
       first_step_done: "Write a 5-sentence ugly first draft for it right now — no editing allowed",
@@ -134,12 +168,19 @@ function readInit() {
       score: 50,
       source: "demo",
     };
-  } else if (demo === "locked") {
-    init.done = 5;
-    init.streak = 3;
-    init.result = {
-      roast: "You are absolutely on fire today — streak blazing and zero larping! Keep that momentum going and own every win.",
-      steps: ["Open your DBMS notes and read the chapter summary.", "Solve three practice problems from the textbook.", "Type your final answers into the assignment."],
+  } else {
+    base.done = 5;
+    base.streak = 3;
+    base.tier = "good";
+    base.momentumScore = 86;
+    base.result = {
+      roast:
+        "You are absolutely on fire today — streak blazing and zero larping! Keep that momentum going and own every win.",
+      steps: [
+        "Open your DBMS notes and read the chapter summary.",
+        "Solve three practice problems from the textbook.",
+        "Type your final answers into the assignment.",
+      ],
       first_step_done: "Write a 5-sentence ugly first draft for it right now — no editing allowed",
       task_type: "draft",
       bot_state: stateName("good", character),
@@ -148,13 +189,93 @@ function readInit() {
       source: "demo",
     };
   }
-  if (init.result) {
-    // Demo plans come with the RAG journey preselected so roast reminders have something real to watch.
-    init.activeTask = "RAG notes";
-    init.planAt = Date.now();
-  }
-  return init;
+  return base;
 }
+
+function seedProgress(base: Progress): Progress {
+  const sample = (
+    name: string,
+    tier: Tier,
+    character: Character,
+    rarity: Card["rarity"],
+    hp: number,
+    type: string,
+    moves: string[],
+  ): Card => ({ id: `${name}-${character}`, name, character, tier, rarity, hp, type, moves, earnedAt: Date.now() });
+  const seeded = [
+    sample("Cooked Bot", "bad", "male", "Common", 35, "Chaos", ["Larp Callout", "Doomscroll Detector", "Reality Check"]),
+    sample("Performative Girlie", "mid", "female", "Rare", 55, "Showbiz", ["Fake Busy", "Aesthetic Plan", "Coffee Boost"]),
+    sample("Girl Boss", "good", "female", "Legendary", 100, "Focus", ["Deep Focus", "Aura Farm", "Lock In"]),
+    sample("Locked In Bot", "good", "male", "Epic", 80, "Focus", ["Deep Focus", "Aura Farm", "Lock In"]),
+  ];
+  return { ...base, aura: 185, streak: 3, sessions: 4, lastSessionDate: localDateKey(), cards: seeded };
+}
+
+function bootstrap(url: UrlInit) {
+  const stored = loadAppSettings();
+  const character: Character =
+    url.characterParam === "female" ? "female" : url.characterParam === "male" ? "male" : stored.character;
+  const demo = url.demo ? demoState(url.demo, character) : null;
+  const language: Language = demo
+    ? "english"
+    : url.languageParam
+      ? normalizeLanguage(url.languageParam)
+      : stored.language;
+  const settings: AppSettings = { ...stored, language, character };
+
+  let progress = loadProgress();
+  if (url.seed && progress.cards.length === 0) progress = seedProgress(progress);
+
+  let momentum = loadMomentum();
+  if (demo) {
+    momentum = {
+      ...createMomentum(),
+      score: demo.momentumScore,
+      mood: demo.tier,
+      lastReason: "demo seed",
+    };
+  }
+
+  return {
+    settings,
+    progress,
+    momentum,
+    transcript: loadTranscript(),
+    awarded: loadAwardedEvents(),
+    wardrobe: loadWardrobe(),
+    reminderSettings: loadReminderSettings(),
+    reminderHistory: loadReminderHistory(),
+    result: demo?.result ?? null,
+    activeTask: demo ? "RAG notes" : "",
+    planAt: demo ? Date.now() : 0,
+    done: demo?.done ?? 0,
+    delayed: demo?.delayed ?? 0,
+    streak: demo?.streak ?? 0,
+    roastIntensity: demo?.roastIntensity ?? 50,
+    tab: url.tab,
+    focus: url.focus,
+  };
+}
+
+/** Reminder-shaped object for custom check-in / checklist / Teach Back prompts. */
+function buildCopyReminder(
+  copy: { title: string; body: string },
+  ctx: { tier: Tier; character: Character; stateLabel: string; language: Language; activeTask: string },
+): Reminder {
+  return {
+    scenario: "procrastinating",
+    tier: ctx.tier,
+    character: ctx.character,
+    stateLabel: ctx.stateLabel,
+    tone: toneForTier(ctx.tier),
+    language: ctx.language,
+    title: copy.title,
+    body: copy.body,
+    taskLabel: taskLabel(ctx.activeTask),
+  };
+}
+
+/* ------------------------------- small UI --------------------------------- */
 
 function ShareRow({ text, onToast }: { text: string; onToast: (msg: string) => void }) {
   const enc = encodeURIComponent(text);
@@ -169,7 +290,7 @@ function ShareRow({ text, onToast }: { text: string; onToast: (msg: string) => v
   }
   return (
     <div className="share-row">
-      <button className="share-btn" onClick={copy}>
+      <button className="share-btn" onClick={copy} type="button">
         📋 Copy
       </button>
       <a className="share-btn wa" href={`https://wa.me/?text=${enc}`} target="_blank" rel="noreferrer">
@@ -185,97 +306,196 @@ function ShareRow({ text, onToast }: { text: string; onToast: (msg: string) => v
   );
 }
 
-function Stepper({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  onChange: (v: number) => void;
-}) {
-  return (
-    <div className="stepper">
-      <span className="stepper-label">{label}</span>
-      <div className="stepper-ctl">
-        <button className="step-btn" onClick={() => onChange(Math.max(0, value - 1))} aria-label={`Decrease ${label}`}>
-          −
-        </button>
-        <span className="step-val">{value}</span>
-        <button className="step-btn" onClick={() => onChange(Math.min(99, value + 1))} aria-label={`Increase ${label}`}>
-          +
-        </button>
-      </div>
-    </div>
-  );
-}
+/* ---------------------------------- App ----------------------------------- */
 
 export default function App() {
-  const initRef = useRef(readInit());
-  const init = initRef.current;
+  const bootRef = useRef<ReturnType<typeof bootstrap> | null>(null);
+  const urlRef = useRef<UrlInit | null>(null);
+  if (!bootRef.current || !urlRef.current) {
+    urlRef.current = readUrlInit();
+    bootRef.current = bootstrap(urlRef.current);
+  }
+  const boot = bootRef.current;
+  const url = urlRef.current;
 
-  const [progress, setProgress] = useState<Progress>(loadProgress);
-  const [language, setLanguage] = useState<Language>(init.language);
-  const [character, setCharacter] = useState<Character>(init.character);
-  const [roastIntensity, setRoastIntensity] = useState(init.roastIntensity);
-  const [swearFilter, setSwearFilter] = useState(init.swearFilter);
-  const [done, setDone] = useState(init.done);
-  const [delayed, setDelayed] = useState(init.delayed);
-  const [streak, setStreak] = useState(init.streak);
-  const [result, setResult] = useState<TaskResponse | null>(init.result);
-  const [tab, setTab] = useState<Tab>(init.tab);
+  /* persisted state */
+  const [settings, setSettings] = useState<AppSettings>(boot.settings);
+  const [progress, setProgress] = useState<Progress>(boot.progress);
+  const [momentum, setMomentum] = useState<MomentumState>(boot.momentum);
+  const [transcript, setTranscript] = useState<TranscriptEntry[]>(boot.transcript);
+  const [awardedIds, setAwardedIds] = useState<string[]>(boot.awarded);
+  const [wardrobe, setWardrobe] = useState<BotWardrobe>(boot.wardrobe);
+  const [reminderSettings, setReminderSettings] = useState<ReminderSettings>(boot.reminderSettings);
+  const [reminderHistory, setReminderHistory] = useState<number[]>(boot.reminderHistory);
+
+  /* session state */
+  const [result, setResult] = useState<TaskResponse | null>(boot.result);
+  const [activeTask, setActiveTask] = useState(boot.activeTask);
+  const [planAt, setPlanAt] = useState(boot.planAt);
+  const [done, setDone] = useState(boot.done);
+  const [delayed, setDelayed] = useState(boot.delayed);
+  const [streak, setStreak] = useState(boot.streak);
+  const [roastIntensity, setRoastIntensity] = useState(boot.roastIntensity);
+  const [tab, setTab] = useState<Tab>(boot.tab);
   const [taskInput, setTaskInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [checked, setChecked] = useState<boolean[]>(() => Array(init.result?.steps.length ?? 0).fill(false));
+  const [checked, setChecked] = useState<boolean[]>(() => Array(boot.result?.steps.length ?? 0).fill(false));
   const [recording, setRecording] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const [earnedCard, setEarnedCard] = useState<Card | null>(null);
+
+  /* timer + live tick */
+  const [timerStatus, setTimerStatus] = useState<TimerStatus>({ started: false, running: false });
+  const [timerPhase, setTimerPhase] = useState<TimerPhase>("idle");
+  const [lastActivityAt, setLastActivityAt] = useState(() => Date.now());
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  /* cards */
+  const [cardQueue, setCardQueue] = useState<Card[]>([]);
+  const [activeCard, setActiveCard] = useState<Card | null>(null);
   const [packOpen, setPackOpen] = useState(false);
   const [lastAuraGain, setLastAuraGain] = useState(0);
-  const [toast, setToast] = useState<string | null>(null);
 
-  // roast reminders
+  /* reminders + check-ins + modals */
   const [roastToast, setRoastToast] = useState<ActiveRoastToast | null>(null);
-  const [activeTask, setActiveTask] = useState(init.activeTask);
-  const [planAt, setPlanAt] = useState(init.planAt);
-  const [lastActivityAt, setLastActivityAt] = useState(() => Date.now());
-  const [timerStatus, setTimerStatus] = useState<TimerStatus>({ started: false, running: false });
-  const [reminderSettings, setReminderSettings] = useState<ReminderSettings>(loadReminderSettings);
-  const [reminderHistory, setReminderHistory] = useState<number[]>(loadReminderHistory);
+  const [toast, setToast] = useState<string | null>(null);
   const [permission, setPermission] = useState<NotificationSupport>(() => browserNotificationPermission());
+  const [checkinState, setCheckinState] = useState<CheckinState>(() => createCheckinState());
+  const [checkinDialogOpen, setCheckinDialogOpen] = useState(false);
+  const [teachBackReadyAt, setTeachBackReadyAt] = useState<number | null>(null);
+  const [teachBackPassed, setTeachBackPassed] = useState(false);
+  const [teachBackOpen, setTeachBackOpen] = useState(false);
+  const [bossFightOpen, setBossFightOpen] = useState(false);
+  const [bossFightRound, setBossFightRound] = useState(0);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
+  /* refs that stay synchronous for timers / immediate dedupe */
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
-  const historyRef = useRef<number[]>(reminderHistory);
+  const historyRef = useRef<number[]>(boot.reminderHistory);
   const deliveredKeysRef = useRef<Set<string>>(new Set());
   const toastSeqRef = useRef(0);
-  const prevDelayedRef = useRef(init.delayed);
+  const prevDelayedRef = useRef(boot.delayed);
   const delaySeqRef = useRef(0);
+  const awardedRef = useRef<string[]>(boot.awarded);
+  const checkinStateRef = useRef<CheckinState>(checkinState);
+  const teachBackPassedRef = useRef(false);
+  const tierRef = useRef<Tier>(boot.momentum.mood);
+  const characterRef = useRef<Character>(boot.settings.character);
+  const hasPlanRef = useRef<boolean>(!!boot.result);
+  const autoCtxRef = useRef<{
+    settings: ReminderSettings;
+    tier: Tier;
+    character: Character;
+    activeTask: string;
+    streak: number;
+    language: Language;
+  }>({
+    settings: boot.reminderSettings,
+    tier: boot.momentum.mood,
+    character: boot.settings.character,
+    activeTask: boot.activeTask,
+    streak: boot.progress.streak,
+    language: boot.settings.language,
+  });
+  const checkinCtxRef = useRef({
+    result: boot.result,
+    checked: [] as boolean[],
+    planAt: boot.planAt,
+    activeTask: boot.activeTask,
+    running: false,
+    interval: boot.settings.checkInMinutes,
+    language: boot.settings.language,
+    tier: boot.momentum.mood,
+    character: boot.settings.character,
+    stateLabel: stateName(boot.momentum.mood, boot.settings.character),
+    teachBackReadyAt: null as number | null,
+    teachBackPassed: false,
+  });
+  const packPanelRef = useRef<HTMLDivElement>(null);
+  /** True while a dialog/drawer/card reward is on screen — new prompts wait for it to close. */
+  const overlayOpenRef = useRef(false);
 
+  const language = settings.language;
+  const character = settings.character;
+  const roastTier = settings.roastTier;
+  const swearFilter = roastTier === "clean";
+  const score = momentum.score;
+  const tier = momentum.mood;
+  const stateLabel = stateName(tier, character);
+  const bubbleText = result ? result.roast : defaultBubble(language, tier);
+  const resultLanguage = result?.language ?? language;
+  const mascotAnimation: MascotAnimation =
+    timerPhase === "running" ? "focus" : timerPhase === "paused" ? "paused" : "idle";
+  const checkinCopyForLang = useMemo(() => checkinCopy(language), [language]);
+
+  /* keep refs pointing at the latest render values */
+  tierRef.current = tier;
+  characterRef.current = character;
+  checkinStateRef.current = checkinState;
+  hasPlanRef.current = !!result;
+  overlayOpenRef.current = teachBackOpen || bossFightOpen || drawerOpen || activeCard !== null || packOpen;
+  autoCtxRef.current = {
+    settings: reminderSettings,
+    tier,
+    character,
+    activeTask,
+    streak: progress.streak,
+    language,
+  };
+  checkinCtxRef.current = {
+    result,
+    checked,
+    planAt,
+    activeTask,
+    running: timerStatus.running,
+    interval: settings.checkInMinutes,
+    language,
+    tier,
+    character,
+    stateLabel,
+    teachBackReadyAt,
+    teachBackPassed,
+  };
+
+  /* --------------------------- persistence effects -------------------------- */
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
-    } catch {
-      /* storage full/blocked: ignore */
-    }
+    saveProgress(progress);
   }, [progress]);
-
   useEffect(() => {
-    if (!toast) return;
-    const id = setTimeout(() => setToast(null), 2400);
-    return () => clearTimeout(id);
-  }, [toast]);
-
+    saveAppSettings(settings);
+  }, [settings]);
   useEffect(() => {
-    if (!roastToast) return;
-    const id = setTimeout(() => setRoastToast(null), 8000);
-    return () => clearTimeout(id);
-  }, [roastToast?.id]);
-
+    saveWardrobe(wardrobe);
+  }, [wardrobe]);
+  useEffect(() => {
+    saveMomentum(momentum);
+  }, [momentum]);
+  useEffect(() => {
+    saveTranscript(transcript);
+  }, [transcript]);
+  useEffect(() => {
+    saveAwardedEvents(awardedIds);
+  }, [awardedIds]);
   useEffect(() => {
     saveReminderSettings(reminderSettings);
   }, [reminderSettings]);
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", settings.theme);
+  }, [settings.theme]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = window.setTimeout(() => setToast(null), 2400);
+    return () => window.clearTimeout(id);
+  }, [toast]);
+
+  const roastToastId = roastToast?.id;
+  useEffect(() => {
+    if (roastToastId === undefined) return;
+    const id = window.setTimeout(() => setRoastToast(null), 8000);
+    return () => window.clearTimeout(id);
+  }, [roastToastId]);
 
   useEffect(() => {
     const refresh = () => setPermission(browserNotificationPermission());
@@ -287,31 +507,77 @@ export default function App() {
     };
   }, []);
 
-  const score = useMemo(() => computeScore(done, delayed, streak), [done, delayed, streak]);
-  const tier: Tier = result ? result.bot_tier : tierFromScore(score);
-  const stateLabel = stateName(tier, character);
-  const bubbleText = result ? result.roast : defaultBubble(language, tier);
-  const resultLanguage = result?.language ?? language;
-  const intensityLabel = roastIntensity <= 33 ? "SOFT" : roastIntensity <= 66 ? "GEN Z" : "SAVAGE";
-
-  // Latest reminder context for the background tick, without restarting its interval on every render.
-  const autoCtxRef = useRef<{
-    settings: ReminderSettings;
-    tier: Tier;
-    character: Character;
-    activeTask: string;
-    streak: number;
-    language: Language;
-  }>({ settings: reminderSettings, tier, character, activeTask, streak: progress.streak, language });
-  autoCtxRef.current = { settings: reminderSettings, tier, character, activeTask, streak: progress.streak, language };
-
-  const deliverReminder = useCallback((reminder: Reminder) => {
-    const id = ++toastSeqRef.current;
-    setRoastToast({ ...reminder, id });
-    return showBrowserReminder(reminder);
+  /* ------------------------------ state helpers ----------------------------- */
+  const patchSettings = useCallback((patch: Partial<AppSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  /** Deliver an AUTOMATIC reminder through the full gate. Demos call deliverReminder directly. */
+  const updateCheckin = useCallback((next: CheckinState) => {
+    checkinStateRef.current = next;
+    setCheckinState(next);
+  }, []);
+
+  const logTranscript = useCallback((kind: TranscriptKind, text: string, at: number = Date.now()) => {
+    setTranscript((prev) => appendTranscript(prev, { at, kind, text }));
+  }, []);
+
+  const applyMomentum = useCallback((type: MomentumEventType, note?: string, at: number = Date.now()) => {
+    setMomentum((m) => applyMomentumEvent(m, { type, at, note }));
+  }, []);
+
+  const awardDrop = useCallback(
+    (type: CardDropEventType, id: string, opts?: { at?: number; tier?: Tier; character?: Character }): Card | null => {
+      const at = opts?.at ?? Date.now();
+      const res = awardCard(
+        { id, type, at, tier: opts?.tier ?? tierRef.current, character: opts?.character ?? characterRef.current },
+        awardedRef.current,
+      );
+      if (!res.award) return null;
+      awardedRef.current = res.awardedIds;
+      setAwardedIds(res.awardedIds);
+      const card = res.award.card;
+      setProgress((p) => ({ ...p, cards: [card, ...p.cards] }));
+      setCardQueue((q) => [...q, card]);
+      return card;
+    },
+    [],
+  );
+
+  /* -------------------------------- deep links ------------------------------ */
+  const goToFocus = useCallback((action: ToastAction) => {
+    setRoastToast(null);
+    setTab("lockin");
+    if (action === "teachback") {
+      if (hasPlanRef.current) setTeachBackOpen(true);
+      return;
+    }
+    if (action === "checkin") {
+      if (checkinStateRef.current.pendingSince !== null) setCheckinDialogOpen(true);
+      return;
+    }
+    window.setTimeout(() => {
+      const target = action === "task" ? document.getElementById("task-input") : document.getElementById("focus-timer");
+      target?.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+    }, 80);
+  }, []);
+
+  const deliverReminder = useCallback(
+    (reminder: Reminder, action: ToastAction = "timer") => {
+      const id = ++toastSeqRef.current;
+      setRoastToast({ ...reminder, id, action });
+      return showBrowserReminder(reminder, () => goToFocus(action));
+    },
+    [goToFocus],
+  );
+
+  /** Native notification only (no toast) — used when the check-in modal is the in-app surface. */
+  const deliverNativeOnly = useCallback(
+    (reminder: Reminder, action: ToastAction) => showBrowserReminder(reminder, () => goToFocus(action)),
+    [goToFocus],
+  );
+
+  /* --------------------------- auto roast reminders ------------------------- */
   const tryAuto = useCallback(
     (scenario: ReminderScenario, dedupeKey: string): boolean => {
       if (deliveredKeysRef.current.has(dedupeKey)) return false;
@@ -334,6 +600,7 @@ export default function App() {
           streak: ctx.streak,
           language: ctx.language,
         }),
+        "timer",
       );
       return true;
     },
@@ -386,8 +653,8 @@ export default function App() {
     }
 
     tick();
-    const id = setInterval(tick, AUTO_RULES.checkIntervalMs);
-    return () => clearInterval(id);
+    const id = window.setInterval(tick, AUTO_RULES.checkIntervalMs);
+    return () => window.clearInterval(id);
   }, [
     reminderSettings,
     activeTask,
@@ -400,14 +667,129 @@ export default function App() {
     tryAuto,
   ]);
 
+  /* ------------------- foreground tick: momentum + check-ins ----------------- */
+  useEffect(() => {
+    function tick() {
+      const now = Date.now();
+      setNowTick(now);
+      setMomentum((m) => resolveMomentum(m, now));
+
+      const ctx = checkinCtxRef.current;
+      let state = checkinStateRef.current;
+
+      // An unanswered check-in past its 2-minute grace is closed; the pending -3 resolves above.
+      if (state.pendingSince !== null && now - state.pendingSince > MOMENTUM_CONFIG.graceMs) {
+        state = clearPendingCheckin(state);
+        updateCheckin(state);
+        setCheckinDialogOpen(false);
+      }
+
+      // Don't stack a fresh prompt on top of an open drawer/dialog/card reward.
+      if (overlayOpenRef.current) return;
+
+      const hasPlan = !!ctx.result && ctx.activeTask.trim().length > 0 && ctx.planAt > 0;
+      const hasUnchecked = !!ctx.result && ctx.result.steps.length > 0 && ctx.checked.some((c) => !c);
+
+      if (
+        hasPlan &&
+        state.pendingSince === null &&
+        checkinDue({
+          state,
+          now,
+          planAt: ctx.planAt,
+          intervalMinutes: ctx.interval,
+          hasPlan,
+          hasUnchecked,
+          running: ctx.running,
+        })
+      ) {
+        state = markCheckinPrompt(state, now);
+        updateCheckin(state);
+        setCheckinDialogOpen(true);
+        // Pending -3 with a 2-minute grace; answering clears it and gives +3.
+        applyMomentum("checkin_ignored", "check-in waiting — answer within 2 min", now);
+        const copy = checkinCopy(ctx.language);
+        logTranscript("system", `Check-in: “${copy.checkin.title}”`, now);
+        deliverNativeOnly(buildCopyReminder(copy.checkin, ctx), "checkin");
+      } else if (hasPlan && checklistNudgeDue(state, now, ctx.planAt, hasUnchecked)) {
+        state = markChecklistNudge(state, now);
+        updateCheckin(state);
+        const copy = checkinCopy(ctx.language);
+        logTranscript("system", `Checklist nudge: ${copy.checklistNudge.title}`, now);
+        deliverReminder(buildCopyReminder(copy.checklistNudge, ctx), "task");
+      }
+
+      if (teachBackDue(state, now, ctx.teachBackReadyAt, ctx.teachBackPassed)) {
+        state = markTeachBackPrompt(state, now);
+        updateCheckin(state);
+        const copy = checkinCopy(ctx.language);
+        logTranscript("system", `Teach Back prompt: ${copy.teachBack.title}`, now);
+        deliverReminder(buildCopyReminder(copy.teachBack, ctx), "teachback");
+      }
+    }
+
+    tick();
+    const id = window.setInterval(tick, CHECKIN_CONFIG.tickMs);
+    return () => window.clearInterval(id);
+  }, [applyMomentum, deliverNativeOnly, deliverReminder, logTranscript, updateCheckin]);
+
+  /* card pack queue: show drops one at a time, never on top of another modal */
+  useEffect(() => {
+    if (activeCard !== null || cardQueue.length === 0) return;
+    if (teachBackOpen || checkinDialogOpen || bossFightOpen || drawerOpen) return;
+    setActiveCard(cardQueue[0]);
+    setCardQueue((q) => q.slice(1));
+    setPackOpen(false);
+  }, [activeCard, cardQueue, teachBackOpen, checkinDialogOpen, bossFightOpen, drawerOpen]);
+
+  /* deep link from a notification click while the tab was already open / reloaded */
+  useEffect(() => {
+    const target = url.focus;
+    if (!target) return;
+    if (target === "task") {
+      setTab("lockin");
+      window.setTimeout(() => {
+        document.getElementById("task-input")?.focus({ preventScroll: true });
+      }, 80);
+    } else if (target === "teachback") {
+      if (boot.result) {
+        setTab("lockin");
+        setTeachBackOpen(true);
+      }
+    } else if (target === "checkin") {
+      if (checkinStateRef.current.pendingSince !== null) {
+        setTab("lockin");
+        setCheckinDialogOpen(true);
+      }
+    }
+    const clean = new URL(window.location.href);
+    clean.searchParams.delete("focus");
+    window.history.replaceState(null, "", clean.toString());
+    // Only on first mount: boot never changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* --------------------------------- actions -------------------------------- */
   function applyResult(res: TaskResponse, rawTask: string) {
+    const at = Date.now();
     setResult(res);
     setActiveTask(rawTask);
-    setPlanAt(Date.now());
-    setLastActivityAt(Date.now());
+    setPlanAt(at);
+    setLastActivityAt(at);
     setChecked(Array(res.steps.length).fill(false));
     setError(null);
     setTab("lockin");
+    setTeachBackPassed(false);
+    teachBackPassedRef.current = false;
+    setTeachBackReadyAt(null);
+    setTeachBackOpen(false);
+    setBossFightRound(0);
+    const fresh = createCheckinState();
+    checkinStateRef.current = fresh;
+    setCheckinState(fresh);
+    setCheckinDialogOpen(false);
+    logTranscript("bot_reply", res.roast, at);
+    logTranscript("system", `Plan ready: ${res.steps.length} steps for “${rawTask}”.`, at + 1);
   }
 
   async function runText() {
@@ -418,6 +800,11 @@ export default function App() {
     }
     setLoading(true);
     setError(null);
+    const at = Date.now();
+    logTranscript("user_prompt", task, at);
+    if (looksLikeExcuse(task)) {
+      logTranscript("excuse_caught", `“${task}” — sounds like “later” with extra steps. Caught.`, at + 1);
+    }
     try {
       const res = await submitTask({
         task,
@@ -428,6 +815,8 @@ export default function App() {
         tasks_delayed: delayed,
         streak,
         language,
+        roast_tier: roastTier,
+        persona: personaFor(character),
       });
       applyResult(res, task);
       setTaskInput("");
@@ -441,6 +830,7 @@ export default function App() {
   async function runVoice(blob: Blob) {
     setLoading(true);
     setError(null);
+    const at = Date.now();
     try {
       const res = await submitVoice(blob, {
         roast_intensity: roastIntensity,
@@ -450,7 +840,14 @@ export default function App() {
         tasks_delayed: delayed,
         streak,
         language,
+        roast_tier: roastTier,
+        persona: personaFor(character),
       });
+      const heard = res.transcript?.trim();
+      if (heard) {
+        logTranscript("voice_task", heard, at);
+        if (looksLikeExcuse(heard)) logTranscript("excuse_caught", `“${heard}” — voice note full of “later”. Caught.`, at + 1);
+      }
       applyResult(res, res.transcript || taskInput.trim() || "that task");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Voice upload failed — try typing instead.");
@@ -495,7 +892,12 @@ export default function App() {
     setPlaying(true);
     setError(null);
     try {
-      const v = await roastVoice(result?.roast ?? bubbleText, language);
+      const v = await roastVoice(result?.roast ?? bubbleText, language, {
+        character,
+        persona: personaFor(character),
+        roastTier,
+        speaker: speakerFor(character, language),
+      });
       await playBase64Wav(v.audio_base64);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not play coach voice.");
@@ -504,34 +906,101 @@ export default function App() {
     }
   }
 
-  function completeSession() {
-    const source: TaskResponse =
-      result ?? {
-        roast: "",
-        steps: [],
-        first_step_done: "",
-        task_type: "lockin",
-        bot_state: stateLabel,
-        bot_tier: tier,
-        score,
-        source: "local",
-      };
+  function completeSession(at: number) {
     const nextStreak = progress.streak + 1;
     const gain = tier === "good" ? 40 : tier === "mid" ? 25 : 15;
-    const card = makeCard({ ...source, bot_state: stateLabel, bot_tier: tier, score }, character, nextStreak);
+    // Central card-drop engine (rules for checklist_complete), id per session so reloads never duplicate.
+    awardDrop("checklist_complete", `session:${progress.sessions + 1}`, { at });
+    if (nextStreak % STREAK_MILESTONE_EVERY === 0) {
+      awardDrop("streak_milestone", `streak:${nextStreak}`, { at: at + 1 });
+    }
     setProgress((p) => ({
       ...p,
       aura: p.aura + gain,
       streak: p.streak + 1,
       sessions: p.sessions + 1,
-      cards: [card, ...p.cards],
-      lastSessionDate: localDateKey(),
+      lastSessionDate: localDateKey(new Date(at)),
     }));
     setDone((d) => d + 1);
     setStreak(nextStreak);
-    setLastActivityAt(Date.now());
+    setLastActivityAt(at);
     setLastAuraGain(gain);
-    setEarnedCard(card);
+    logTranscript("system", `Lock In session complete! +${gain} aura · streak ${nextStreak} 🔥 · +10 momentum.`, at);
+  }
+
+  function handleTimerComplete() {
+    const at = Date.now();
+    applyMomentum("timer_done", "timer done", at);
+    logTranscript("system", "Focus timer completed — +10 momentum.", at);
+    setTeachBackReadyAt((prev) => prev ?? at);
+    completeSession(at);
+  }
+
+  function handleTimerStart() {
+    applyMomentum("timer_started", "timer started");
+    setLastActivityAt(Date.now());
+  }
+
+  function handleTimerPause() {
+    applyMomentum("pause");
+    setLastActivityAt(Date.now());
+  }
+
+  function handleTimerAbandon() {
+    applyMomentum("abandon", "timer reset before finishing");
+    applyMomentum("timer_reset");
+    logTranscript("system", "Timer reset before finishing — abandon penalty pending (2-min grace).");
+  }
+
+  function toggleStep(index: number) {
+    const at = Date.now();
+    const next = checked.map((c, i) => (i === index ? !c : c));
+    setChecked(next);
+    setLastActivityAt(at);
+    if (!next[index]) return;
+    applyMomentum("task_checked", "task checked", at);
+    const all =
+      !!result && result.steps.length > 0 && next.length === result.steps.length && next.every(Boolean);
+    if (all) {
+      awardDrop("checklist_complete", `checklist:${planAt || at}`, { at });
+      setTeachBackReadyAt((prev) => prev ?? at);
+      logTranscript("system", "All checklist steps done — card drop + Teach Back unlocked.", at);
+    }
+  }
+
+  function answerCheckin(started: boolean) {
+    const at = Date.now();
+    const pendingAt = checkinStateRef.current.pendingSince ?? at;
+    updateCheckin(markCheckinAnswered(checkinStateRef.current, at));
+    setCheckinDialogOpen(false);
+    applyMomentum("checkin_answered", "check-in answered", at);
+    awardDrop("checkin_answered", `checkin:${pendingAt}`, { at });
+    logTranscript("system", `Check-in answered: ${started ? "started!" : "not yet"} · +3 momentum.`, at);
+    if (started) goToFocus("timer");
+  }
+
+  function handleTeachBackPass() {
+    if (teachBackPassedRef.current) return;
+    teachBackPassedRef.current = true;
+    const at = Date.now();
+    setTeachBackPassed(true);
+    applyMomentum("teach_back_pass", "Teach Back passed", at);
+    awardDrop("teach_back_pass", `teachback:${planAt || at}`, { at });
+    logTranscript("bot_reply", "Teach Back passed — you actually understood it. +10 momentum.", at);
+  }
+
+  function handleBossFightComplete(answer: string) {
+    const at = Date.now();
+    const round = bossFightRound + 1;
+    setBossFightRound(round);
+    setBossFightOpen(false);
+    awardDrop("boss_fight_revision_complete", `bossfight:${planAt || at}:${round}`, { at });
+    logTranscript("user_prompt", `Boss Fight revision (round ${round}): ${answer}`, at);
+    logTranscript("system", `Boss Fight revision round ${round} cleared — card drop triggered.`, at + 1);
+  }
+
+  function closeActiveCard() {
+    setActiveCard(null);
     setPackOpen(false);
   }
 
@@ -553,7 +1022,7 @@ export default function App() {
       streak: progress.streak,
       language,
     });
-    const nativeSent = deliverReminder(reminder);
+    const nativeSent = deliverReminder(reminder, "timer");
     if (nativeSent) return "Sent: in-app toast + browser notification.";
     if (permission === "denied") return "Sent in-app toast only — browser alerts are blocked in browser settings.";
     if (permission === "unsupported") return "Sent in-app toast only — this browser has no Notification API.";
@@ -571,12 +1040,6 @@ export default function App() {
     setToast(msg);
   }
 
-  function goLockInFromToast() {
-    setRoastToast(null);
-    setTab("lockin");
-    setTimeout(() => document.getElementById("focus-timer")?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
-  }
-
   function cardShareText(card: Card) {
     return `I just pulled a ${card.rarity} "${card.name}" card on LOCK IN 🔒 (${card.type} type · ${card.hp} HP). Stop larping. Lock in. #SarvamAI @SarvamAI @SarvamForDevs`;
   }
@@ -588,6 +1051,9 @@ export default function App() {
       : `Stop larping. Lock in. ${stateLabel} · ${score} score on LOCK IN #SarvamAI @SarvamAI @SarvamForDevs`;
   }
 
+  useDialogFocus(activeCard !== null, packPanelRef, closeActiveCard);
+
+  /* ---------------------------------- render -------------------------------- */
   return (
     <div className={`app tab-${tab}`}>
       {/* ---------- TOP BAR ---------- */}
@@ -599,17 +1065,30 @@ export default function App() {
           <span className="pill pill-aura" title="Aura points">
             ⚡ {progress.aura}
           </span>
+          <span className={`pill pill-momentum mood-${tier}`} title="Momentum score (0–100)" data-testid="momentum-pill">
+            💪 {score}
+          </span>
           <span className="pill pill-streak" title="Streak">
             🔥 {progress.streak}
           </span>
+          <button
+            type="button"
+            className="customize-btn"
+            onClick={() => setDrawerOpen(true)}
+            aria-haspopup="dialog"
+            data-testid="open-drawer"
+          >
+            🎛 Customize
+          </button>
         </div>
       </header>
 
       {/* ---------- TABS ---------- */}
-      <nav className="tabs" role="tablist">
+      <nav className="tabs" role="tablist" aria-label="LOCK IN sections">
         {(["lockin", "cards", "roasts", "stats"] as Tab[]).map((t) => (
           <button
             key={t}
+            type="button"
             role="tab"
             aria-selected={tab === t}
             className={`tab ${tab === t ? "active" : ""}`}
@@ -629,7 +1108,7 @@ export default function App() {
       {error && (
         <div className="error-banner" role="alert">
           <span>⚠️ {error}</span>
-          <button onClick={() => setError(null)} aria-label="Dismiss error">
+          <button onClick={() => setError(null)} aria-label="Dismiss error" type="button">
             ✕
           </button>
         </div>
@@ -638,13 +1117,28 @@ export default function App() {
       {/* ---------- LOCK IN TAB ---------- */}
       {tab === "lockin" && (
         <>
-          <section className={`stage tier-${tier} char-${character}`}>
+          <section className={`stage tier-${tier} char-${character}`} data-testid="stage">
             <div className="state-badge">
               <span className={`tier-dot tier-dot-${tier}`} />
-              {stateLabel} · {score} <small>/100</small>
+              {stateLabel} · <span data-testid="momentum-score">{score}</span> <small>/100</small>
             </div>
+            {checkinState.pendingSince !== null && !checkinDialogOpen && (
+              <button
+                type="button"
+                className="pending-checkin"
+                onClick={() => setCheckinDialogOpen(true)}
+                data-testid="pending-checkin"
+              >
+                ⏰ Check-in waiting: “{checkinCopyForLang.checkin.title}” — answer now (+3 momentum)
+              </button>
+            )}
             <div className="mascot-wrap">
-              <Mascot tier={tier} character={character} />
+              <Mascot
+                tier={tier}
+                character={character}
+                customization={wardrobe[character]}
+                animation={mascotAnimation}
+              />
             </div>
             <div className={`bubble tier-${tier}`} aria-live="polite">
               {loading ? "Cooking your roast…" : bubbleText}
@@ -660,7 +1154,7 @@ export default function App() {
             <section className="panel result-panel">
               <div className="result-head">
                 <h2 className="section-title">YOUR LOCK IN PLAN</h2>
-                <button className="voice-btn" onClick={playCoach} disabled={playing}>
+                <button className="voice-btn" onClick={() => void playCoach()} disabled={playing} type="button">
                   {playing ? "🔊 Playing…" : "▶ Play roast voice"}
                 </button>
               </div>
@@ -669,14 +1163,7 @@ export default function App() {
                 {result.steps.map((step, i) => (
                   <li key={i} className={checked[i] ? "step-done" : ""}>
                     <label>
-                      <input
-                        type="checkbox"
-                        checked={!!checked[i]}
-                        onChange={() => {
-                          setChecked((prev) => prev.map((c, idx) => (idx === i ? !c : c)));
-                          setLastActivityAt(Date.now());
-                        }}
-                      />
+                      <input type="checkbox" checked={!!checked[i]} onChange={() => toggleStep(i)} />
                       <span className="step-num">{i + 1}</span>
                       <span className="step-text">{step}</span>
                     </label>
@@ -690,6 +1177,25 @@ export default function App() {
                 <span className="task-type">task type: {result.task_type}</span>
               </div>
 
+              <div className="plan-actions">
+                <button
+                  type="button"
+                  className={`btn ${teachBackPassed ? "btn-ghost" : "btn-neon"}`}
+                  onClick={() => setTeachBackOpen(true)}
+                  data-testid="open-teachback"
+                >
+                  🧠 {teachBackPassed ? "Teach Back passed ✓" : "Teach Back"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => setBossFightOpen(true)}
+                  data-testid="open-bossfight"
+                >
+                  ⚔️ Boss Fight Revision
+                </button>
+              </div>
+
               <div className="source-line">
                 powered by <b>{result.source}</b>
                 {result.transcript_source ? ` + ${result.transcript_source}` : ""} ·{" "}
@@ -700,14 +1206,28 @@ export default function App() {
             </section>
           )}
 
-          <FocusTimer onDone={completeSession} onStateChange={handleTimerState} />
+          <FocusTimer
+            initialMinutes={settings.timerMinutes}
+            onComplete={handleTimerComplete}
+            onEarlyDone={handleTimerComplete}
+            onStart={handleTimerStart}
+            onPause={handleTimerPause}
+            onAbandon={handleTimerAbandon}
+            onMinutesChange={(m) => patchSettings({ timerMinutes: m })}
+            onStateChange={handleTimerState}
+            onPhaseChange={setTimerPhase}
+          />
 
           {/* task composer */}
           <section className="composer-wrap">
-            <div className="composer-label">{recording ? "🎙 Listening… tap ■ to stop" : "Drop the task you keep delaying"}</div>
+            <label className="composer-label" htmlFor="task-input">
+              {recording ? "🎙 Listening… tap ■ to stop" : "Drop the task you keep delaying"}
+            </label>
             <div className="composer">
               <input
+                id="task-input"
                 className="task-input"
+                data-testid="task-input"
                 value={taskInput}
                 onChange={(e) => setTaskInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -717,7 +1237,13 @@ export default function App() {
                 disabled={loading}
                 maxLength={500}
               />
-              <button className="send-btn" onClick={() => void runText()} disabled={loading || !taskInput.trim()} aria-label="Lock in task">
+              <button
+                className="send-btn"
+                onClick={() => void runText()}
+                disabled={loading || !taskInput.trim()}
+                aria-label="Lock in task"
+                type="button"
+              >
                 {loading && !recording ? "…" : "➤"}
               </button>
               <button
@@ -725,90 +1251,14 @@ export default function App() {
                 onClick={() => void toggleRecord()}
                 disabled={loading}
                 aria-label={recording ? "Stop recording" : "Record voice task"}
+                type="button"
               >
                 {recording ? "■" : "🎙"}
               </button>
             </div>
           </section>
 
-          {/* controls */}
-          <section className="panel controls">
-            <h2 className="section-title">TUNE YOUR BOT</h2>
-
-            <div className="control-row">
-              <span className="control-label">
-                Language <b className="slider-val">{LANGUAGE_LABEL[language]}</b>
-              </span>
-              <div className="segmented lang-seg" role="group" aria-label="Language">
-                {LANGUAGES.map((lang) => (
-                  <button
-                    key={lang}
-                    type="button"
-                    className={language === lang ? "seg active" : "seg"}
-                    onClick={() => setLanguage(lang)}
-                    aria-pressed={language === lang}
-                    aria-label={`Language: ${LANGUAGE_LABEL[lang]}`}
-                  >
-                    {LANGUAGE_LABEL[lang]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="control-row">
-              <span className="control-label">Character</span>
-              <div className="segmented">
-                <button className={character === "male" ? "seg active" : "seg"} onClick={() => setCharacter("male")}>
-                  🧢 Male bot
-                </button>
-                <button className={character === "female" ? "seg active" : "seg"} onClick={() => setCharacter("female")}>
-                  💅 Female bot
-                </button>
-              </div>
-            </div>
-
-            <div className="control-row">
-              <span className="control-label">
-                Roast level <b className="slider-val">{roastIntensity} · {intensityLabel}</b>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={roastIntensity}
-                onChange={(e) => setRoastIntensity(Number(e.target.value))}
-                className="slider"
-                aria-label="Roast intensity 0 to 100"
-              />
-              <div className="slider-ends">
-                <span>Soft</span>
-                <span>Gen Z</span>
-                <span>Savage</span>
-              </div>
-            </div>
-
-            <div className="control-row toggle-row">
-              <span className="control-label">
-                Swear filter{" "}
-                <b>{swearFilter ? "ON (zero swears)" : "OFF (mild Gen Z + Hyderabadi gaali OK, no slurs/hate)"}</b>
-              </span>
-              <button
-                className={`toggle ${swearFilter ? "on" : ""}`}
-                onClick={() => setSwearFilter((v) => !v)}
-                role="switch"
-                aria-checked={swearFilter}
-                aria-label="Swear filter"
-              >
-                <span className="knob" />
-              </button>
-            </div>
-
-            <div className="steppers">
-              <Stepper label="✅ Done" value={done} onChange={setDone} />
-              <Stepper label="📱 Delayed" value={delayed} onChange={setDelayed} />
-              <Stepper label="🔥 Streak" value={streak} onChange={setStreak} />
-            </div>
-          </section>
+          <TranscriptPanel entries={transcript} />
         </>
       )}
 
@@ -820,7 +1270,9 @@ export default function App() {
             <div className="empty-state">
               <div className="empty-emoji">🃏</div>
               <p>No cards yet.</p>
-              <p className="muted">Finish a 25-min Lock In session and open a pack. Rarity climbs with your state.</p>
+              <p className="muted">
+                Finish a Lock In session, pass a Teach Back, clear a checklist or survive a check-in to earn drops.
+              </p>
             </div>
           ) : (
             <div className="binder-grid">
@@ -828,8 +1280,9 @@ export default function App() {
                 <button
                   key={c.id}
                   className="binder-item"
+                  type="button"
                   onClick={() => {
-                    setEarnedCard(c);
+                    setActiveCard(c);
                     setPackOpen(true);
                   }}
                   aria-label={`View ${c.name} card`}
@@ -867,6 +1320,10 @@ export default function App() {
           <h2 className="section-title">YOUR STATS</h2>
           <div className="stat-grid">
             <div className="stat-card">
+              <span className="stat-num">💪 {score}</span>
+              <span className="stat-label">Momentum /100</span>
+            </div>
+            <div className="stat-card">
               <span className="stat-num">⚡ {progress.aura}</span>
               <span className="stat-label">Aura</span>
             </div>
@@ -882,14 +1339,72 @@ export default function App() {
               <span className="stat-num">🃏 {progress.cards.length}</span>
               <span className="stat-label">Cards collected</span>
             </div>
+            <div className="stat-card">
+              <span className="stat-num">🧠 {awardedIds.length}</span>
+              <span className="stat-label">Drops awarded</span>
+            </div>
+          </div>
+
+          <h3 className="sub-title">MOMENTUM BREAKDOWN</h3>
+          <div className="momentum-panel" data-testid="momentum-panel">
+            <div className="momentum-now">
+              <span className={`momentum-score-big mood-${tier}`}>{score}</span>
+              <div>
+                <div className="current-name">{stateLabel}</div>
+                <div className="muted">
+                  mood: {tier} · add: timer +10, task +5, Teach Back +10, check-in +3 · deduct: 3rd+ pause −2,
+                  abandon −8, ignored check-in −3
+                </div>
+              </div>
+            </div>
+            {momentum.pending.length > 0 && (
+              <ul className="pending-list">
+                {momentum.pending.map((p) => {
+                  const left = Math.max(0, Math.ceil((p.at + MOMENTUM_CONFIG.graceMs - nowTick) / 1000));
+                  return (
+                    <li key={`${p.kind}-${p.id}`} className="pending-item">
+                      ⏳ {p.kind === "abandon" ? "Abandon penalty −8" : "Ignored check-in −3"} applies in {left}s unless
+                      you {p.kind === "abandon" ? "start the timer again" : "answer the check-in"}.
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {momentum.eventLog.length === 0 ? (
+              <p className="muted">No momentum events yet — start the timer or tick a checklist step.</p>
+            ) : (
+              <ul className="momentum-log">
+                {momentumHistory(momentum, 12).map((ev) => (
+                  <li key={ev.id} className="momentum-row">
+                    <span
+                      className={`momentum-delta ${ev.delta > 0 ? "plus" : ev.delta < 0 ? "minus" : "zero"}`}
+                    >
+                      {ev.delta > 0 ? `+${ev.delta}` : ev.delta === 0 ? "±0" : ev.delta}
+                    </span>
+                    <span className="momentum-reason">{ev.note ?? ev.type}</span>
+                    <time className="momentum-time" dateTime={new Date(ev.at).toISOString()}>
+                      {formatClock(new Date(ev.at))}
+                    </time>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <h3 className="sub-title">CURRENT STATE</h3>
           <div className={`current-state tier-${tier}`}>
-            <Mascot tier={tier} character={character} className="mini-mascot" />
+            <Mascot
+              tier={tier}
+              character={character}
+              customization={wardrobe[character]}
+              animation="idle"
+              className="mini-mascot"
+            />
             <div>
               <div className="current-name">{stateLabel}</div>
-              <div className="muted">score {score}/100 · character: {character}</div>
+              <div className="muted">
+                momentum {score}/100 · character: {character} · roast tier: {roastTier}
+              </div>
             </div>
           </div>
 
@@ -897,7 +1412,13 @@ export default function App() {
           <div className="evolution-row">
             {(["bad", "mid", "good"] as Tier[]).map((t) => (
               <div key={t} className={`evo-item ${t === tier ? "current" : ""}`}>
-                <Mascot tier={t} character={character} className="evo-mascot" />
+                <Mascot
+                  tier={t}
+                  character={character}
+                  customization={wardrobe[character]}
+                  animation="idle"
+                  className="evo-mascot"
+                />
                 <span>{stateName(t, character)}</span>
               </div>
             ))}
@@ -906,39 +1427,50 @@ export default function App() {
       )}
 
       {/* ---------- PACK / CARD MODAL ---------- */}
-      {earnedCard && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className={`pack-modal ${packOpen ? "opened" : ""}`}>
+      {activeCard && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) closeActiveCard();
+          }}
+        >
+          <div
+            ref={packPanelRef}
+            className={`pack-modal ${packOpen ? "opened" : ""}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pack-title"
+            tabIndex={-1}
+          >
             {!packOpen ? (
               <div className="pack-sealed">
-                <div className="pack-emoji">🎁</div>
-                <h2 className="pack-title">SESSION LOCKED IN!</h2>
+                <div className="pack-emoji" aria-hidden="true">
+                  🎁
+                </div>
+                <h2 className="pack-title" id="pack-title">
+                  NEW DROP!
+                </h2>
                 <p className="pack-sub">
-                  +{lastAuraGain} aura · streak {progress.streak} 🔥
+                  {lastAuraGain > 0 ? `+${lastAuraGain} aura · ` : ""}
+                  {activeCard.type} type · streak {progress.streak} 🔥
                 </p>
-                <button className="btn btn-gold pack-open-btn" onClick={() => setPackOpen(true)}>
+                <button type="button" className="btn btn-gold pack-open-btn" onClick={() => setPackOpen(true)}>
                   TAP TO OPEN PACK
                 </button>
-                <button className="btn btn-ghost" onClick={() => setEarnedCard(null)}>
+                <button type="button" className="btn btn-ghost" onClick={closeActiveCard}>
                   Later
                 </button>
               </div>
             ) : (
               <div className="pack-revealed">
-                <div className={`pack-reveal rarity-${earnedCard.rarity.toLowerCase()}`}>
-                  <CardView card={earnedCard} />
+                <div className={`pack-reveal rarity-${activeCard.rarity.toLowerCase()}`}>
+                  <CardView card={activeCard} />
                 </div>
-                <div className={`pack-rarity-text rar-${earnedCard.rarity.toLowerCase()}`}>
-                  {earnedCard.rarity.toUpperCase()} PULL!
+                <div className={`pack-rarity-text rar-${activeCard.rarity.toLowerCase()}`}>
+                  {activeCard.rarity.toUpperCase()} PULL!
                 </div>
-                <ShareRow text={cardShareText(earnedCard)} onToast={showPlainToast} />
-                <button
-                  className="btn btn-neon"
-                  onClick={() => {
-                    setEarnedCard(null);
-                    setPackOpen(false);
-                  }}
-                >
+                <ShareRow text={cardShareText(activeCard)} onToast={showPlainToast} />
+                <button type="button" className="btn btn-neon" onClick={closeActiveCard}>
                   ADD TO BINDER ✓
                 </button>
               </div>
@@ -947,12 +1479,61 @@ export default function App() {
         </div>
       )}
 
+      {/* ---------- DRAWER + DIALOGS ---------- */}
+      <BotDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        settings={settings}
+        onSettingsChange={patchSettings}
+        tier={tier}
+        wardrobe={wardrobe}
+        onWardrobeChange={setWardrobe}
+        roastIntensity={roastIntensity}
+        onRoastIntensityChange={setRoastIntensity}
+        playing={playing}
+        onPreviewVoice={() => void playCoach()}
+        demo={{
+          done,
+          delayed,
+          streak,
+          onDone: setDone,
+          onDelayed: setDelayed,
+          onStreak: setStreak,
+        }}
+      />
+
+      <CheckinDialog
+        open={checkinDialogOpen}
+        copy={checkinCopyForLang.checkin}
+        onAnswer={answerCheckin}
+        onLater={() => setCheckinDialogOpen(false)}
+      />
+
+      <TeachBackModal
+        open={teachBackOpen}
+        copy={checkinCopyForLang.teachBack}
+        task={activeTask}
+        steps={result?.steps ?? []}
+        passed={teachBackPassed}
+        onPass={handleTeachBackPass}
+        onClose={() => setTeachBackOpen(false)}
+      />
+
+      <BossFightModal
+        open={bossFightOpen}
+        task={activeTask}
+        steps={result?.steps ?? []}
+        round={bossFightRound + 1}
+        onComplete={handleBossFightComplete}
+        onClose={() => setBossFightOpen(false)}
+      />
+
       {roastToast && (
         <RoastToast
           key={roastToast.id}
           reminder={roastToast}
           onClose={() => setRoastToast(null)}
-          onLockIn={goLockInFromToast}
+          onLockIn={() => goToFocus(roastToast.action ?? "timer")}
         />
       )}
 

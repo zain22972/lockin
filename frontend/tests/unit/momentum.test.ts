@@ -84,7 +84,7 @@ describe("momentum scoring", () => {
 
 describe("grace periods and pending penalties", () => {
   it("applies abandon -8 only after the 2-minute grace expires", () => {
-    let m = event(createMomentum(), "abandon", T0);
+    const m = event(createMomentum(), "abandon", T0);
     expect(m.score).toBe(60);
     expect(m.pending).toHaveLength(1);
     expect(m.pending[0].kind).toBe("abandon");
@@ -113,7 +113,7 @@ describe("grace periods and pending penalties", () => {
   });
 
   it("applies ignored check-in -3 after grace, and answering cancels it", () => {
-    let ignored = event(createMomentum(), "checkin_ignored", T0);
+    const ignored = event(createMomentum(), "checkin_ignored", T0);
     expect(ignored.score).toBe(60);
     expect(resolveMomentum(ignored, T0 + GRACE + 1).score).toBe(57);
 

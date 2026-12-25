@@ -102,7 +102,6 @@ function applyDelta(
 ): MomentumState {
   const before = state.score;
   const score = clamp(before + delta);
-  const actual = score - before;
 
   let slumpMin = state.slumpMin;
   let recoveryAwarded = state.recoveryAwarded;

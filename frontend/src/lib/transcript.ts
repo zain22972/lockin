@@ -39,3 +39,14 @@ export const TRANSCRIPT_KIND_LABEL: Record<TranscriptKind, string> = {
   excuse_caught: "Excuse caught",
   system: "System",
 };
+
+/**
+ * Cheap offline heuristic for "I'll start later" style excuses. Flags procrastination
+ * language so the transcript can call it out ("excuse caught").
+ */
+const EXCUSE_RE =
+  /\b(kal|tomorrow|later|baad\s*me(?:in)?|thoda\s*time|start\s*karta|shuru\s*kar(?:ta|unga|na)|abhi\s+nahi|not\s+now|can'?t\s+(?:right\s+)?now|nahi\s+kar(?:ta|na)|skip(?:ping)?|next\s+week|jab\s+(?:bhi|tak)|man\s+nahi|tired|sleepy|busy\s+right\s+now|after\s+this\s+reel)\b/i;
+
+export function looksLikeExcuse(text: string): boolean {
+  return EXCUSE_RE.test(text);
+}

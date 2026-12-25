@@ -504,8 +504,11 @@ export async function requestBrowserNotificationPermission(): Promise<Notificati
   }
 }
 
-/** Show a native reminder if the browser already granted permission. */
-export function showBrowserReminder(reminder: Reminder): boolean {
+/**
+ * Show a native reminder if the browser already granted permission.
+ * `onClick` runs after focusing the tab — used for deep-linking to the task or Teach Back.
+ */
+export function showBrowserReminder(reminder: Pick<Reminder, "title" | "body">, onClick?: () => void): boolean {
   if (browserNotificationPermission() !== "granted") return false;
   try {
     const notification = new Notification(reminder.title, {
@@ -516,6 +519,11 @@ export function showBrowserReminder(reminder: Reminder): boolean {
     });
     notification.onclick = () => {
       window.focus();
+      try {
+        onClick?.();
+      } catch {
+        /* deep-link handler must never break notification cleanup */
+      }
       notification.close();
     };
     return true;

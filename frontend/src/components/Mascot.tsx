@@ -1,10 +1,17 @@
 import { useId } from "react";
+import { DEFAULT_BOT_CUSTOMIZATION, type BotCustomization } from "../lib/config";
 import type { Character, Tier } from "../types";
+
+export type MascotAnimation = "idle" | "focus" | "paused";
 
 interface Props {
   tier: Tier;
   character: Character;
   className?: string;
+  /** Per-bot wardrobe (glasses, headphones, hoodie, aura colour). Locked look in Cooked. */
+  customization?: BotCustomization;
+  /** idle = breathing/blinking, focus = timer running, paused = glitch/side-eye. */
+  animation?: MascotAnimation;
 }
 
 const STATE_LABEL: Record<Tier, string> = {
@@ -17,19 +24,30 @@ const STATE_LABEL: Record<Tier, string> = {
  * LOCKY — original mascot. Same character identity across all states;
  * only expression, outfit, background and aura evolve with behaviour.
  * (Cooked / Performative / Locked In — male & female variants.)
+ *
+ * Part 5 adds layered customisation: glasses (none / round / shades), headphones,
+ * hoodie and aura colour. Customisation is visible only outside Cooked, where it's locked.
  */
-export function Mascot({ tier, character, className = "" }: Props) {
+export function Mascot({ tier, character, className = "", customization, animation = "idle" }: Props) {
   const uid = useId().replace(/:/g, "");
   const female = character === "female";
   const hairColor = female ? "#4a1f3d" : "#1e1b2e";
-  const accent = tier === "good" ? "#ffd23f" : tier === "mid" ? "#ffd93d" : "#ff7a3d";
+  const locked = tier === "bad";
+  // Cooked bots ignore the wardrobe — the burnt look is the punishment.
+  const wear = locked ? DEFAULT_BOT_CUSTOMIZATION : (customization ?? DEFAULT_BOT_CUSTOMIZATION);
+  const accent = locked ? "#ff7a3d" : wear.auraColor;
 
   return (
     <svg
       viewBox="0 0 320 340"
-      className={`mascot mascot-${tier} ${className}`}
+      className={`mascot mascot-${tier} mascot-anim-${animation} ${className}`}
       role="img"
-      aria-label={STATE_LABEL[tier]}
+      aria-label={`${STATE_LABEL[tier]}. Animation: ${animation}.`}
+      data-animation={animation}
+      data-custom-glasses={locked ? "locked" : wear.glasses}
+      data-custom-headphones={locked ? "locked" : String(wear.headphones)}
+      data-custom-hoodie={locked ? "locked" : String(wear.hoodie)}
+      data-custom-aura={accent}
     >
       <defs>
         {tier === "bad" && (
@@ -49,8 +67,8 @@ export function Mascot({ tier, character, className = "" }: Props) {
         {tier === "mid" && (
           <>
             <linearGradient id={`${uid}-bg`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#7b3ff2" stopOpacity="0.75" />
-              <stop offset="100%" stopColor="#ffd93d" stopOpacity="0.55" />
+              <stop offset="0%" stopColor={accent} stopOpacity="0.72" />
+              <stop offset="100%" stopColor="#ff3fa4" stopOpacity="0.45" />
             </linearGradient>
             <linearGradient id={`${uid}-jacket`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#8a4dff" />
@@ -61,7 +79,7 @@ export function Mascot({ tier, character, className = "" }: Props) {
         {tier === "good" && (
           <>
             <radialGradient id={`${uid}-bg`} cx="50%" cy="55%" r="55%">
-              <stop offset="0%" stopColor="#ffd23f" stopOpacity="0.85" />
+              <stop offset="0%" stopColor={accent} stopOpacity="0.85" />
               <stop offset="45%" stopColor="#3dffa8" stopOpacity="0.45" />
               <stop offset="100%" stopColor="#06140f" stopOpacity="0" />
             </radialGradient>
@@ -96,12 +114,12 @@ export function Mascot({ tier, character, className = "" }: Props) {
       {tier === "mid" && (
         <g className="m-aura">
           <circle cx="160" cy="170" r="140" fill={`url(#${uid}-bg)`} opacity="0.55" />
-          <ellipse cx="70" cy="250" rx="46" ry="38" fill="#ffd93d" opacity="0.28" />
+          <ellipse cx="70" cy="250" rx="46" ry="38" fill={accent} opacity="0.28" />
           <ellipse cx="252" cy="240" rx="50" ry="40" fill="#ff3fa4" opacity="0.22" />
           {/* medium aura ring */}
-          <circle cx="160" cy="175" r="122" fill="none" stroke="#ffd93d" strokeWidth="2.5" strokeDasharray="10 8" opacity="0.6" className="aura-ring-mid" />
+          <circle cx="160" cy="175" r="122" fill="none" stroke={accent} strokeWidth="2.5" strokeDasharray="10 8" opacity="0.6" className="aura-ring-mid" />
           {/* sparkles */}
-          <path d="M60 120 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z" fill="#ffd93d" className="spark sp1" />
+          <path d="M60 120 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z" fill={accent} className="spark sp1" />
           <path d="M262 150 l2.5 6 6 2.5 -6 2.5 -2.5 6 -2.5 -6 -6 -2.5 6 -2.5z" fill="#fff" className="spark sp2" />
           <path d="M86 58 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z" fill="#ff9df0" className="spark sp3" />
         </g>
@@ -116,19 +134,19 @@ export function Mascot({ tier, character, className = "" }: Props) {
               <path
                 key={i}
                 d="M160 170 L152 20 L168 20 Z"
-                fill={i % 2 === 0 ? "#ffd23f" : "#3dffa8"}
+                fill={i % 2 === 0 ? accent : "#3dffa8"}
                 opacity="0.5"
                 transform={`rotate(${i * 30} 160 170)`}
               />
             ))}
           </g>
           {/* high aura rings */}
-          <circle cx="160" cy="175" r="118" fill="none" stroke="#ffd23f" strokeWidth="3" opacity="0.7" className="aura-ring-hi" />
+          <circle cx="160" cy="175" r="118" fill="none" stroke={accent} strokeWidth="3" opacity="0.7" className="aura-ring-hi" />
           <circle cx="160" cy="175" r="130" fill="none" stroke="#3dffa8" strokeWidth="2" strokeDasharray="6 10" opacity="0.65" className="aura-ring-hi-2" />
           {/* glow particles */}
           <circle cx="52" cy="96" r="4" fill="#ffe985" className="spark sp1" />
           <circle cx="272" cy="86" r="3.5" fill="#7dffcf" className="spark sp2" />
-          <circle cx="284" cy="216" r="4" fill="#ffd23f" className="spark sp3" />
+          <circle cx="284" cy="216" r="4" fill={accent} className="spark sp3" />
           <circle cx="36" cy="214" r="3" fill="#3dffa8" className="spark sp2" />
           <path d="M64 150 l3 9 9 3 -9 3 -3 9 -3 -9 -9 -3 9 -3z" fill="#ffe985" className="spark sp1" />
           <path d="M256 120 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z" fill="#7dffcf" className="spark sp3" />
@@ -238,6 +256,23 @@ export function Mascot({ tier, character, className = "" }: Props) {
           </g>
         )}
 
+        {/* ----- HOODIE LAYER (customisation, not available in Cooked) ----- */}
+        {!locked && wear.hoodie && (
+          <g className="m-hoodie">
+            <path
+              d="M102 216 Q110 174 160 170 Q210 174 218 216 Q198 236 160 236 Q122 236 102 216 Z"
+              fill="#241d3a"
+              stroke="#0b0914"
+              strokeWidth="4"
+              strokeLinejoin="round"
+            />
+            <path d="M124 210 Q160 190 196 210" fill="none" stroke={accent} strokeWidth="3" strokeLinecap="round" />
+            <path d="M150 224 L146 266 M170 224 L174 266" fill="none" stroke="#ece8ff" strokeWidth="4" strokeLinecap="round" />
+            <circle cx="146" cy="268" r="4" fill={accent} />
+            <circle cx="174" cy="268" r="4" fill={accent} />
+          </g>
+        )}
+
         {/* ----- HEAD ----- */}
         <circle cx="160" cy="132" r="50" fill="#f2c29b" stroke="#1b1b26" strokeWidth="4" />
 
@@ -267,29 +302,31 @@ export function Mascot({ tier, character, className = "" }: Props) {
           />
         )}
 
-        {/* ----- HEADPHONES (signature, all states) ----- */}
-        <g transform={tier === "bad" ? "rotate(-9 160 118)" : undefined}>
-          <path
-            d="M106 126 Q102 72 160 68 Q218 72 214 126"
-            fill="none"
-            stroke="#1b1b26"
-            strokeWidth="11"
-            strokeLinecap="round"
-          />
-          <path
-            d="M106 126 Q102 72 160 68 Q218 72 214 126"
-            fill="none"
-            stroke={accent}
-            strokeWidth="3"
-            strokeLinecap="round"
-            opacity="0.9"
-            strokeDasharray={tier === "bad" ? "18 12" : undefined}
-          />
-          {/* left ear cup */}
-          <rect x="94" y="120" width="20" height="40" rx="9" fill="#1b1b26" stroke={accent} strokeWidth="3" />
-          {/* right ear cup */}
-          <rect x="206" y="120" width="20" height="40" rx="9" fill="#1b1b26" stroke={accent} strokeWidth="3" />
-        </g>
+        {/* ----- HEADPHONES (customisation toggle; default on) ----- */}
+        {wear.headphones && (
+          <g className="m-headphones" transform={tier === "bad" ? "rotate(-9 160 118)" : undefined}>
+            <path
+              d="M106 126 Q102 72 160 68 Q218 72 214 126"
+              fill="none"
+              stroke="#1b1b26"
+              strokeWidth="11"
+              strokeLinecap="round"
+            />
+            <path
+              d="M106 126 Q102 72 160 68 Q218 72 214 126"
+              fill="none"
+              stroke={accent}
+              strokeWidth="3"
+              strokeLinecap="round"
+              opacity="0.9"
+              strokeDasharray={tier === "bad" ? "18 12" : undefined}
+            />
+            {/* left ear cup */}
+            <rect x="94" y="120" width="20" height="40" rx="9" fill="#1b1b26" stroke={accent} strokeWidth="3" />
+            {/* right ear cup */}
+            <rect x="206" y="120" width="20" height="40" rx="9" fill="#1b1b26" stroke={accent} strokeWidth="3" />
+          </g>
+        )}
 
         {/* ----- FACE / EXPRESSION ----- */}
         {tier === "bad" && (
@@ -313,29 +350,47 @@ export function Mascot({ tier, character, className = "" }: Props) {
           </g>
         )}
 
-        {tier === "mid" && (
+        {tier !== "bad" && (
           <g>
-            {/* cool sunglasses */}
-            <rect x="126" y="122" width="32" height="22" rx="9" fill="#12121c" stroke="#ffd93d" strokeWidth="3" />
-            <rect x="162" y="122" width="32" height="22" rx="9" fill="#12121c" stroke="#ffd93d" strokeWidth="3" />
-            <path d="M158 132 h4" stroke="#12121c" strokeWidth="5" />
-            <path d="M132 127 l10 8 M168 127 l10 8" stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity="0.75" />
-            {/* smug smirk */}
-            <path d="M146 164 q16 10 30 -3" fill="none" stroke="#1b1b26" strokeWidth="4" strokeLinecap="round" />
-            {female && <path d="M140 168 l-6 -4 M194 162 l6 -3" stroke="#1b1b26" strokeWidth="2.5" strokeLinecap="round" />}
-          </g>
-        )}
+            {/* eyewear from the bot's wardrobe */}
+            {wear.glasses === "shades" && (
+              <g className="m-glasses m-glasses-shades">
+                <rect x={tier === "good" ? 124 : 126} y={tier === "good" ? 120 : 122} width="34" height="23" rx="9" fill="#12121c" stroke={accent} strokeWidth="3.5" />
+                <rect x="162" y={tier === "good" ? 120 : 122} width="34" height="23" rx="9" fill="#12121c" stroke={accent} strokeWidth="3.5" />
+                <path d="M158 131 h4" stroke={accent} strokeWidth="4" />
+                <path d="M131 126 l11 9 M169 126 l11 9" stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity="0.8" />
+              </g>
+            )}
+            {wear.glasses === "round" && (
+              <g className="m-glasses m-glasses-round">
+                <circle cx="142" cy="133" r="14" fill="rgba(18,18,28,0.5)" stroke={accent} strokeWidth="3.5" />
+                <circle cx="178" cy="133" r="14" fill="rgba(18,18,28,0.5)" stroke={accent} strokeWidth="3.5" />
+                <path d="M156 132 h8" stroke={accent} strokeWidth="3.5" />
+                <path d="M136 129 l6 5 M172 129 l6 5" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" opacity="0.8" />
+              </g>
+            )}
+            {wear.glasses === "none" && (
+              <g className="m-eyes">
+                <circle cx="142" cy="133" r="4.5" fill="#1b1b26" />
+                <circle cx="178" cy="133" r="4.5" fill="#1b1b26" />
+                <circle cx="143.5" cy="131.5" r="1.6" fill="#fff" />
+                <circle cx="179.5" cy="131.5" r="1.6" fill="#fff" />
+                <path d="M128 121 Q142 116 154 122 M166 122 Q178 116 192 121" fill="none" stroke="#1b1b26" strokeWidth="3.5" strokeLinecap="round" />
+              </g>
+            )}
 
-        {tier === "good" && (
-          <g>
-            {/* sharp gold-framed sunglasses */}
-            <rect x="124" y="120" width="34" height="23" rx="9" fill="#12121c" stroke="#ffd23f" strokeWidth="3.5" />
-            <rect x="162" y="120" width="34" height="23" rx="9" fill="#12121c" stroke="#ffd23f" strokeWidth="3.5" />
-            <path d="M156 131 h8" stroke="#ffd23f" strokeWidth="4" />
-            <path d="M131 126 l11 9 M169 126 l11 9" stroke="#fff" strokeWidth="3" strokeLinecap="round" opacity="0.85" />
-            {/* confident grin */}
-            <path d="M138 158 q22 18 44 0" fill="#fff" stroke="#1b1b26" strokeWidth="3.5" strokeLinejoin="round" />
-            <path d="M150 166 q10 5 20 0" fill="none" stroke="#1b1b26" strokeWidth="2" />
+            {/* mouth */}
+            {tier === "mid" ? (
+              <>
+                <path d="M146 164 q16 10 30 -3" fill="none" stroke="#1b1b26" strokeWidth="4" strokeLinecap="round" />
+                {female && <path d="M140 168 l-6 -4 M194 162 l6 -3" stroke="#1b1b26" strokeWidth="2.5" strokeLinecap="round" />}
+              </>
+            ) : (
+              <>
+                <path d="M138 158 q22 18 44 0" fill="#fff" stroke="#1b1b26" strokeWidth="3.5" strokeLinejoin="round" />
+                <path d="M150 166 q10 5 20 0" fill="none" stroke="#1b1b26" strokeWidth="2" />
+              </>
+            )}
           </g>
         )}
       </g>

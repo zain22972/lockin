@@ -1,7 +1,10 @@
+import type { FocusTarget } from "../lib/config";
 import type { Reminder } from "../lib/notifications";
 
 export interface ActiveRoastToast extends Reminder {
   id: number;
+  /** Where the CTA deep-links: timer (default), task input, Teach Back or check-in. */
+  action?: "timer" | FocusTarget;
 }
 
 interface Props {
