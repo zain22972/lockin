@@ -195,6 +195,11 @@ export function AgenticPlanner({
           setRecording(false);
           speechRef.current = null;
           setStreamStatus(null);
+          if (ev.error === "network" && voiceBlobSupported()) {
+            recog.onend = null;
+            void startSaarasRecording("🎙 Browser speech offline — switching to Sarvam Saaras STT… tap ■ when done.");
+            return;
+          }
           if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
             setError("Microphone permission blocked — allow mic access or type your plan request.");
           } else if (ev.error !== "no-speech" && ev.error !== "aborted") {
@@ -224,7 +229,11 @@ export function AgenticPlanner({
       }
     }
 
-    // Live Sarvam Saaras STT path (when BYOK key is set or browser lacks Web Speech API)
+    await startSaarasRecording("🎙 Recording for Sarvam Saaras… tap ■ when done.");
+  }
+
+  async function startSaarasRecording(statusMessage: string) {
+    // Live Sarvam Saaras STT path (BYOK key, backend live .env key, or Web Speech fallback)
     if (!voiceBlobSupported()) {
       setError("Mic recording is not supported in this browser — type what you want to plan instead.");
       return;
@@ -275,7 +284,7 @@ export function AgenticPlanner({
       rec.start();
       setRecording(true);
       setError(null);
-      setStreamStatus("🎙 Recording for Sarvam Saaras… tap ■ when done.");
+      setStreamStatus(statusMessage);
     } catch {
       setError("Microphone blocked — allow mic access or type your plan request.");
     }

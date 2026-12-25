@@ -14,8 +14,8 @@ Name the task you've been delaying — by voice or text — → light Gen Z roas
 | **Sarvam 105B** (Token Factory) | `sarvam-105b-conversations` | `/v1/chat/completions` | ✅ **Live** — bot-state-aware roast + plan JSON | `backend/services/sarvam_llm.py` |
 | **Saaras STT** | `saaras:v4` | `/speech-to-text` | ✅ **Live** — voice in, auto-detect Hinglish/Hindi/English | `backend/services/sarvam_stt.py` |
 | **Bulbul TTS** | `bulbul:v4-flash` | `/text-to-speech` | ✅ **Live** — coach voice out, base64 WAV (`hi-IN` for Hyderabadi/Hinglish/Hindi, `en-IN` for English) | `backend/services/sarvam_tts.py` |
-| **Sarvam Document AI** (Sarvam Vision) | `sarvam-vision-v1` | `/doc-ai/v1/job/parse`, `/status`, `/results` | 🧪 **Skeleton (mock-ready)** — study notes / PDF parse → Lock In task | `backend/services/sarvam_doc_ai.py`, `backend/routes/sarvam_labs.py` |
-| **Sarvam Voice Agents** (Samvaad) | `saaras:v4` + `sarvam-105b-conversations` + `bulbul:v4-flash` | `https://apps.sarvam.ai/api/*` + `sarvam-conv-ai-sdk` | 🧪 **Skeleton + Agentic Planner** — accountability caller blueprint + `POST /agent/plan` cooking/task action planner | `backend/services/sarvam_agent.py`, `backend/routes/sarvam_labs.py` |
+| **Sarvam Document AI** (Sarvam Vision) | `sarvam-vision-v1` | `/doc-ai/v1/job/parse`, `/status`, `/results` | 🧪 **Skeleton (mock-ready + local extraction)** — PDF/DOCX/TXT/MD/image notes → Lock In task | `backend/services/sarvam_doc_ai.py`, `backend/routes/sarvam_labs.py` |
+| **Sarvam Voice Agents** (Samvaad) | `saaras:v4` + `sarvam-105b-conversations` + `bulbul:v4-flash` | `https://apps.sarvam.ai/api/*` + `sarvam-conv-ai-sdk` | 🧪 **Skeleton + Agentic Planner** — accountability caller blueprint + `POST /agent/plan` & SSE `POST /agent/plan/stream` cooking/task planner | `backend/services/sarvam_agent.py`, `backend/routes/sarvam_labs.py` |
 
 Verified live: Bulbul spoke *"No larping. Lock in. 25 minutes. Start now."* → Saaras transcribed it back word-perfect. Every adapter has mock fallback + 30s timeout and never raises.
 
@@ -107,9 +107,13 @@ Mobile-first dark-neon Gen Z single page: **LOCK IN** header, hero mascot with s
 | **Locked In Bot / Girl Boss** | Sharp suit, confident grin, gold-framed sunglasses | Gold/green rays + particles | High aura | Epic (Legendary on streak) |
 
 - Collection binder, pack-open reveal with glow by rarity, share buttons (Copy / WhatsApp / X / LinkedIn), copy with `@SarvamAI` + `@SarvamForDevs`.
-- **Series 1 Card Binder & 18-Card Codex** (`lib/cards.ts`, `components/CardBinder.tsx`, `components/CardView.tsx`): 6 core evolution cards (`#01`–`#06`) + 12 specialty archetype cards (`#07`–`#18`, including *Doomscroll Gremlin*, *Kal Se Pakka*, *2AM Panic Sprinter*, *Aesthetic Notion Queen*, *Lo-Fi Pretender*, *Check-In Survivor*, *Feynman Sensei*, *Syllabus Slayer*, *Boss Fight Victor*, *Streak Architect*, *Monk Mode Sovereign*, *Main Character Arc*). Includes completion progress bar, rarity filter chips, sorting (Newest / Rarity / HP / Series #), locked Codex silhouettes with unlock hints, holographic foil sheen, interactive 3D inspect tilt, and share buttons (Copy / WhatsApp / X / LinkedIn).
-- **Sarvam Labs tab** (`components/SarvamLabsPanel.tsx`): interactive mock-ready workspace for the **Sarvam Document AI** skeleton (upload PDF/image/DOCX or sample syllabus → parse → 1-click **Send to Lock In**) and **Sarvam Voice Agents (Samvaad)** skeleton (readiness status, tailored agent blueprint, `sarvam-conv-ai-sdk` Python snippet, and simulated call preview).
-- Progress (aura, streak, sessions, cards) persists in `localStorage`. URL demo params: `?demo=cooked`, `?demo=performative`, `?demo=locked`, `?character=female`, `?language=hyderabadi|hinglish|hindi|english`, `?seed=1`, `?tab=cards`, `?tab=labs`, or `?tab=roasts`.
+- **Always-Visible Pre-Flight Lock In Checklist** (`components/LockInChecklist.tsx`): immediately visible on the Lock In tab with progress tracking, checkable rituals, and a custom step adder; active AI/Agentic plans also include a checkable Ingredients/Prep list and custom step adder.
+- **Agentic Co-Pilot & Cooking Plan Builder** (`components/AgenticPlanner.tsx`, `POST /agent/plan`, SSE `POST /agent/plan/stream`): speak or type any goal — including cooking plans (*"make masala maggi with cheese and egg in 12 min"*, *"35 min Hyderabadi chicken biryani"*), study sprints, coding, or workouts — to stream an ingredients/prep checklist, 3 timed steps, agent tool actions, and a **Load Plan & Start Timer Now** button. Uses browser Web Speech API with automatic fallback to backend **Sarvam Saaras STT** (`/voice-task`) when offline/blocked or when a BYOK Sarvam key is set.
+- **Multi-Person Co-op Lock In Squad Rooms** (`components/CoopRoomPanel.tsx`, `backend/routes/coop.py`): create or join a live squad room via code or shareable `?room=LOCK-XXXX` invite link so friends can lock in together, sync task/checklist/timer status in real time, send quick or custom nudges, add a demo buddy for solo testing, and earn Series 2 Squad card drops.
+- **30-Card Series 1 & Series 2 Binder + Available Cards Browser** (`lib/cards.ts`, `components/CardBinder.tsx`, `components/CardView.tsx`): 30 visually distinct collectible cards (Series 1 `#01`–`#18` + Series 2 `#19`–`#30` Squad, Kitchen & Hustle including *Midnight Chef*, *Biryani After Shipping*, *Co-Op Wingman*, *Agentic Architect*, *Squad Sovereign*, *Sarvam Grandmaster*), each with custom mascot wardrobe/emblem art, My Binder vs **Available (30)** browser, Series 1/2 filters, instant search, free **Claim Starter Pack** drop, clickable locked-card unlock previews, holographic foil sheen, and 3D inspect tilt.
+- **Sarvam Labs tab** (`components/SarvamLabsPanel.tsx`): interactive mock-ready workspace for the **Sarvam Document AI** skeleton (upload PDF/DOCX/TXT/MD/image with local text extraction or sample syllabus → parse → 1-click **Send to Lock In**) and **Sarvam Voice Agents (Samvaad)** skeleton (readiness status, tailored agent blueprint, `sarvam-conv-ai-sdk` Python snippet, and simulated call preview).
+- **BYOK Sarvam API Key (optional):** enter a per-session key in the Customize drawer (`X-Sarvam-Api-Key`, stored only in `sessionStorage`) to test live Sarvam endpoints without modifying server env vars.
+- Progress (aura, streak, sessions, cards) persists in `localStorage`. URL demo params: `?demo=cooked`, `?demo=performative`, `?demo=locked`, `?character=female`, `?language=hyderabadi|hinglish|hindi|english`, `?seed=1`, `?tab=squad`, `?tab=cards`, `?tab=labs`, `?tab=roasts`, or `?room=LOCK-XXXX`.
 
 ### 🌐 Language + roast tiers
 
@@ -195,6 +199,20 @@ All tunables live in `frontend/src/lib/config.ts`:
 | Mobile — Roast reminders (quiet hours + toast) | Mobile — Hinglish Cooked (real 105B) | Mobile — हिंदी Girl Boss (real 105B) |
 |---|---|---|
 | ![roast toast](docs/screenshots/mobile-roast-toast.png) | ![hinglish cooked](docs/screenshots/mobile-hinglish-cooked-real.png) | ![hindi girl boss](docs/screenshots/mobile-hindi-girlboss-real.png) |
+
+### Latest features (`main` — Agentic Planner, Co-op Squad, 30-Card Binder, Labs)
+
+| Desktop — Agentic Co-Pilot (live `sarvam-105b-conversations`) | Desktop — Co-op Lock In Squad Rooms |
+|---|---|
+| ![main agentic planner](docs/screenshots/main-desktop-agentic-planner.png) | ![main squad rooms](docs/screenshots/main-desktop-squad.png) |
+
+| Desktop — 30-Card Series 1 & 2 Binder | Desktop — Sarvam Labs (Document AI & Samvaad) |
+|---|---|
+| ![main card binder](docs/screenshots/main-desktop-cards-binder.png) | ![main sarvam labs](docs/screenshots/main-desktop-labs.png) |
+
+| Mobile — Agentic Co-Pilot (390×844) |
+|---|
+| ![main mobile agentic planner](docs/screenshots/main-mobile-agentic-planner.png) |
 
 ### Part 5 screenshots (390×844 mobile, 1440×900 desktop)
 
@@ -297,9 +315,3 @@ cd frontend && npm run test:e2e      # Playwright E2E, mocked API (13 specs: mai
 ## Team
 
 Solo — Zain ([@zain22972](https://github.com/zain22972))
-Everyday task agent classifies the task (cooking/draft/quiz/flashcards/list/summary/schedule) into a concrete `first_step_done` in the selected language, and `POST /agent/plan` builds structured plans (including cooking plans with ingredients/prep, timed steps, and recommended timer duration) ready to load and auto-start with one click. No auto-send of anything — you approve external actions.
-- **Always-Visible Pre-Flight Lock In Checklist** (`components/LockInChecklist.tsx`): immediately visible on the Lock In tab with progress tracking, checkable rituals, and a custom step adder; active AI/Agentic plans also include a checkable Ingredients/Prep list and custom step adder.
-- **Agentic Co-Pilot & Cooking Plan Builder** (`components/AgenticPlanner.tsx`, `POST /agent/plan`): speak or type any goal — including cooking plans (*"35 min Hyderabadi chicken biryani"*, *"high-protein pasta"*), study sprints, coding, or workouts — to generate an ingredients/prep checklist, 3 timed steps, agent tool actions, and a **Load Plan & Start Timer Now** button that loads everything and starts the Focus Timer immediately.
-- **Multi-Person Co-op Lock In Squad Rooms** (`components/CoopRoomPanel.tsx`, `backend/routes/coop.py`): create or join a live squad room via code or shareable `?room=LOCK-XXXX` invite link so friends can lock in together, sync task/checklist/timer status in real time, send quick or custom nudges, add a demo buddy for solo testing, and earn Series 2 Squad card drops.
-- **30-Card Series 1 & Series 2 Binder + Available Cards Browser** (`lib/cards.ts`, `components/CardBinder.tsx`, `components/CardView.tsx`): 30 visually distinct collectible cards (Series 1 `#01`–`#18` + Series 2 `#19`–`#30` Squad, Kitchen & Hustle including *Midnight Chef*, *Biryani After Shipping*, *Co-Op Wingman*, *Agentic Architect*, *Squad Sovereign*, *Sarvam Grandmaster*), each with custom mascot wardrobe/emblem art, My Binder vs **Available (30)** browser, Series 1/2 filters, instant search, free **Claim Starter Pack** drop, clickable locked-card unlock previews, holographic foil sheen, and 3D inspect tilt.
-- Progress (aura, streak, sessions, cards) persists in `localStorage`. URL demo params: `?demo=cooked`, `?demo=performative`, `?demo=locked`, `?character=female`, `?language=hyderabadi|hinglish|hindi|english`, `?seed=1`, `?tab=squad`, `?tab=cards`, `?tab=labs`, `?tab=roasts`, or `?room=LOCK-XXXX`.
