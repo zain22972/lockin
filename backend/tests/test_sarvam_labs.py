@@ -1,0 +1,121 @@
+"""Tests for Sarvam Document AI and Sarvam Voice Agents (Samvaad) skeleton routes."""
+
+from fastapi.testclient import TestClient
+
+from backend.main import app
+
+client = TestClient(app)
+
+
+def test_doc_ai_parse_status_results_lifecycle_mock(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_SARVAM", "true")
+
+    submit = client.post(
+        "/doc-ai/parse",
+        data={"sample_name": "DBMS_Normalization_Unit3.pdf", "language": "en-IN", "output_format": "md"},
+    )
+    assert submit.status_code == 200
+    body = submit.json()
+    assert body["skeleton"] is True
+    assert body["model"] == "sarvam-vision-v1"
+    assert body["source"] == "mock"
+    assert body["output_format"] == "md"
+    assert body["endpoint"] == "https://api.sarvam.ai/doc-ai/v1/job/parse"
+    job_id = body["job_id"]
+    assert job_id.startswith("docai_mock_")
+
+    status = client.get(f"/doc-ai/jobs/{job_id}/status")
+    assert status.status_code == 200
+    st = status.json()
+    assert st["job_id"] == job_id
+    assert st["status"] == "completed"
+    assert st["skeleton"] is True
+
+    results = client.get(f"/doc-ai/jobs/{job_id}/results", params={"format": "md"})
+    assert results.status_code == 200
+    res = results.json()
+    assert res["job_id"] == job_id
+    assert res["type"] == "digitise"
+    assert "DBMS Normalization Unit3" in res["markdown"]
+    assert len(res["blocks"]) >= 3
+    assert "DBMS Normalization Unit3" in res["suggested_task"]
+
+
+def test_doc_ai_parse_with_uploaded_file_and_rejects_bad_extension(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_SARVAM", "true")
+
+    ok = client.post(
+        "/doc-ai/parse",
+        files={"file": ("handwritten_notes.png", b"\x89PNG\r\n\x1a\nfake", "image/png")},
+        data={"language": "hi-IN", "output_format": "json", "content_type": "handwritten"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["filename"] == "handwritten_notes.png"
+    assert ok.json()["output_format"] == "json"
+    assert ok.json()["content_type"] == "handwritten"
+
+    bad = client.post(
+        "/doc-ai/parse",
+        files={"file": ("malware.exe", b"nope", "application/octet-stream")},
+    )
+    assert bad.status_code == 422
+
+
+def test_agent_status_does_not_leak_secrets(monkeypatch):
+    secret_val = "sk_super_secret_samvaad_token_12345"
+    monkeypatch.setenv("USE_MOCK_SARVAM", "false")
+    monkeypatch.setenv("SARVAM_VOICE_AGENT_API_KEY", secret_val)
+    monkeypatch.setenv("SARVAM_ORG_ID", "org_test")
+    monkeypatch.setenv("SARVAM_WORKSPACE_ID", "ws_test")
+    monkeypatch.setenv("SARVAM_AGENT_APP_ID", "app_test")
+
+    resp = client.get("/agent/status")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["configured"] is True
+    assert data["skeleton"] is True
+    assert data["auth_header"] == "X-API-Key"
+    assert data["python_sdk"] == "sarvam-conv-ai-sdk"
+    assert data["service_urls"]["authoring"] == "https://apps.sarvam.ai/api/app-authoring"
+    assert secret_val not in resp.text
+
+
+def test_agent_blueprint_and_session_skeleton(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_SARVAM", "true")
+
+    bp = client.post(
+        "/agent/blueprint",
+        json={
+            "character": "female",
+            "language": "hindi",
+            "roast_tier": "mild",
+            "task": "Finish OS scheduling assignment",
+            "bot_state": "Girl Boss",
+        },
+    )
+    assert bp.status_code == 200
+    bp_data = bp.json()
+    assert bp_data["skeleton"] is True
+    assert bp_data["speaker"] == "aparna_hi_customer"
+    assert bp_data["language_code"] == "hi-IN"
+    assert "AsyncSamvaadAgent" in bp_data["python_sdk_snippet"]
+    assert len(bp_data["tools"]) == 3
+
+    sess = client.post(
+        "/agent/session",
+        json={
+            "user_id": "zain-42",
+            "character": "male",
+            "language": "hyderabadi",
+            "roast_tier": "clean",
+            "task": "Study RAG embeddings",
+            "bot_state": "Cooked Bot",
+        },
+    )
+    assert sess.status_code == 200
+    s_data = sess.json()
+    assert s_data["skeleton"] is True
+    assert s_data["session_id"].startswith("samvaad_skel_")
+    assert s_data["interaction_config"]["sample_rate"] == 16000
+    assert s_data["interaction_config"]["interaction_type"] == "CALL"
+    assert len(s_data["preview_transcript"]) == 3

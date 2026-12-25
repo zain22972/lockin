@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 load_dotenv()  # loads .env; never overrides real env vars
 
+from backend.routes.sarvam_labs import router as sarvam_labs_router
 from backend.services.sarvam_llm import roast_and_plan
 from backend.services.sarvam_stt import transcribe
 from backend.services.sarvam_tts import bulbul_language_code, resolve_speaker, speak
@@ -39,6 +40,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(sarvam_labs_router)
 
 
 # ---------- schemas ----------
