@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from backend.services.sarvam_agent import (
     build_agent_blueprint,
+    build_agentic_plan,
     create_session_skeleton,
     get_agent_status,
 )
@@ -86,6 +87,14 @@ class AgentBlueprintRequest(BaseModel):
 
 class AgentSessionRequest(AgentBlueprintRequest):
     user_id: str = Field(default="lockin-demo-user", min_length=1, max_length=64)
+
+
+class AgentPlanRequest(BaseModel):
+    utterance: str = Field(min_length=2, max_length=300)
+    character: Character = "male"
+    language: Language = "hyderabadi"
+    roast_tier: RoastTier = "clean"
+    bot_state: str = Field(default="Performative Bot", max_length=64)
 
 
 @router.post("/doc-ai/parse", response_model=DocAiParseResponse)
@@ -166,5 +175,20 @@ def agent_session(payload: AgentSessionRequest) -> dict:
         language=payload.language,
         roast_tier=payload.roast_tier,
         task=payload.task,
+        bot_state=payload.bot_state,
+    )
+
+
+@router.post("/agent/plan")
+def agent_plan(payload: AgentPlanRequest) -> dict:
+    """Turn any spoken/typed goal (including cooking plans) into an executable Lock In plan."""
+    utterance = payload.utterance.strip()
+    if len(utterance) < 2:
+        raise HTTPException(status_code=422, detail="Please tell the agent what you want to plan.")
+    return build_agentic_plan(
+        utterance=utterance,
+        character=payload.character,
+        language=payload.language,
+        roast_tier=payload.roast_tier,
         bot_state=payload.bot_state,
     )

@@ -20,15 +20,23 @@ and headless InteractionConfig session descriptor without exposing secrets.
 
 from __future__ import annotations
 
+import json
+import logging
 import os
+import re
 import uuid
-from typing import Any, Dict, List, Literal
+from typing import Any, Dict, List, Literal, Optional
 
+from backend.bot import first_step_done, normalize_language
 from backend.services.sarvam_tts import bulbul_language_code, resolve_speaker
 
 Language = Literal["hyderabadi", "hinglish", "hindi", "english"]
 Character = Literal["male", "female"]
 RoastTier = Literal["clean", "mild", "unfiltered"]
+PlanCategory = Literal["cooking", "study", "coding", "writing", "fitness", "errand", "general"]
+
+logger = logging.getLogger("lockin.agent")
+DURATION_RE = re.compile(r"\b(\d{1,3})\s*(?:mins?|minutes?|m\b)", re.IGNORECASE)
 
 SAMVAAD_SERVICE_URLS: Dict[str, str] = {
     "authoring": "https://apps.sarvam.ai/api/app-authoring",
@@ -123,6 +131,14 @@ def build_agent_blueprint(
             "name": "verify_teach_back",
             "description": "Evaluate a 30-second spoken Teach Back summary for card drop eligibility.",
             "parameters": {"summary": "string"},
+        },
+        {
+            "name": "build_action_plan",
+            "description": (
+                "Turn any spoken goal (cooking plan, study sprint, workout, coding task) into "
+                "prep/ingredients, 3 concrete steps, and a focus timer preset ready to start."
+            ),
+            "parameters": {"utterance": "string", "recommended_timer_minutes": "integer"},
         },
     ]
 
@@ -233,3 +249,414 @@ def create_session_skeleton(
         "source": "mock",
         "skeleton": True,
     }
+
+
+def _extract_duration_minutes(text: str, default: int) -> int:
+    match = DURATION_RE.search(text)
+    if not match:
+        return default
+    val = int(match.group(1))
+    return max(5, min(120, val))
+
+
+def _detect_plan_category(utterance: str) -> PlanCategory:
+    low = utterance.lower()
+    if any(
+        k in low
+        for k in (
+            "cook",
+            "recipe",
+            "biryani",
+            "paneer",
+            "chicken",
+            "pasta",
+            "curry",
+            "dinner",
+            "lunch",
+            "breakfast",
+            "meal",
+            "kitchen",
+            "maggi",
+            "noodle",
+            "omelette",
+            "egg",
+            "dal",
+            "roti",
+            "salad",
+            "sandwich",
+            "bake",
+            "khana",
+            "खाना",
+            "पका",
+        )
+    ):
+        return "cooking"
+    if any(
+        k in low
+        for k in ("code", "bug", "pr ", "pull request", "react", "python", "fastapi", "api", "frontend", "backend", "debug", "deploy", "git")
+    ):
+        return "coding"
+    if any(k in low for k in ("workout", "gym", "run", "pushup", "stretch", "yoga", "cardio", "exercise")):
+        return "fitness"
+    if any(k in low for k in ("essay", "write", "report", "draft", "email", "resume", "blog", "paper")):
+        return "writing"
+    if any(k in low for k in ("study", "exam", "chapter", "notes", "rag", "dbms", "os ", "math", "quiz", "revise", "syllabus", "lecture")):
+        return "study"
+    if any(k in low for k in ("clean", "desk", "laundry", "grocery", "room", "organize", "pack")):
+        return "errand"
+    return "general"
+
+
+def _cooking_plan_details(utterance: str, minutes: int) -> Dict[str, Any]:
+    low = utterance.lower()
+    prep_mins = max(5, round(minutes * 0.25))
+    cook_mins = max(10, round(minutes * 0.55))
+    finish_mins = max(5, minutes - prep_mins - cook_mins)
+
+    if "biryani" in low:
+        protein = "Paneer / Veg" if ("paneer" in low or "veg" in low) else "Chicken"
+        return {
+            "title": f"Hyderabadi {protein} Biryani — {minutes} Min Plan",
+            "prep_items": [
+                f"Basmati rice (1.5 cups, soaked 15 min) + {protein.lower()} (350g)",
+                "2 sliced onions, ginger-garlic paste, curd/yogurt, mint & coriander",
+                "Whole spices (cardamom, cloves, bay leaf), biryani masala, ghee/oil & salt",
+                "Heavy-bottom pot or pressure cooker + tight lid for dum",
+            ],
+            "steps": [
+                f"Prep & parboil ({prep_mins}m): wash & soak rice, chop onions/herbs, and marinate {protein.lower()} with yogurt & spices.",
+                f"Sear & layer ({cook_mins}m): brown onions in ghee, cook {protein.lower()} 70%, layer half-cooked rice + mint + saffron/ghee on top.",
+                f"Dum & plate ({finish_mins}m): seal lid on low flame for dum, rest 5 min, fluff gently, and wipe counter.",
+            ],
+        }
+    if "paneer" in low:
+        return {
+            "title": f"Quick Paneer Curry / Tikka — {minutes} Min Plan",
+            "prep_items": [
+                "200g paneer cubes + 2 tomatoes + 1 onion + ginger-garlic paste",
+                "Butter/oil, cumin, haldi, red chilli powder, garam masala, kasuri methi",
+                "Pan/kadhai, chopping board, knife & spatula",
+            ],
+            "steps": [
+                f"Prep & chop ({prep_mins}m): cube paneer, dice onion/tomatoes, and measure all spices into one bowl.",
+                f"Build masala ({cook_mins}m): saute onions & ginger-garlic golden, cook down tomatoes + spices, add water & paneer.",
+                f"Simmer & serve ({finish_mins}m): finish with butter/kasuri methi, taste for salt, plate hot & rinse pan.",
+            ],
+        }
+    if "pasta" in low or "noodle" in low or "maggi" in low:
+        dish = "Pasta" if "pasta" in low else "Loaded Noodles"
+        return {
+            "title": f"{dish} — {minutes} Min Kitchen Sprint",
+            "prep_items": [
+                f"{dish} pack + salted water pot ready to boil",
+                "Garlic, onion, veggies (bell pepper/corn/spinach) + sauce/seasoning",
+                "Olive oil/butter, chilli flakes, cheese or herbs to finish",
+            ],
+            "steps": [
+                f"Boil & chop ({prep_mins}m): put salted water on high heat immediately; dice garlic and veggies while it heats.",
+                f"Sauce & toss ({cook_mins}m): cook {dish.lower()} al dente, saute garlic + veggies in pan, fold in sauce & splash of pasta water.",
+                f"Plate & reset ({finish_mins}m): top with cheese/herbs, serve hot, and soak the pot before eating.",
+            ],
+        }
+    if "egg" in low or "omelette" in low or "breakfast" in low:
+        return {
+            "title": f"High-Protein Breakfast — {minutes} Min Plan",
+            "prep_items": [
+                "2-3 eggs (or tofu/paneer scramble), bread/oats, salt & black pepper",
+                "Chopped onion, green chilli, tomato, coriander & butter/oil",
+                "Non-stick pan, whisk/fork & plate ready",
+            ],
+            "steps": [
+                f"Chop & whisk ({prep_mins}m): finely dice veggies, whisk eggs with salt/pepper, and preheat pan on medium.",
+                f"Cook & toast ({cook_mins}m): cook omelette/scramble until just set and toast bread side-by-side.",
+                f"Plate & clean ({finish_mins}m): serve with water/chai and wash the pan right away.",
+            ],
+        }
+    if "chicken" in low:
+        return {
+            "title": f"One-Pan Chicken Meal — {minutes} Min Plan",
+            "prep_items": [
+                "300g chicken pieces, lemon/curd, ginger-garlic paste, salt & spices",
+                "1 onion, 2 tomatoes or mixed veggies, oil/ghee",
+                "Deep skillet/kadhai + lid + rice or roti on the side",
+            ],
+            "steps": [
+                f"Season & chop ({prep_mins}m): pat chicken dry, rub with spices/ginger-garlic, and slice onions & veggies.",
+                f"Sear & simmer ({cook_mins}m): sear chicken on medium-high, add aromatics + cover until cooked through.",
+                f"Finish & plate ({finish_mins}m): adjust seasoning, garnish with coriander/lemon, and clear the counter.",
+            ],
+        }
+
+    short_goal = utterance.strip().rstrip(".!?")[:60]
+    return {
+        "title": f"Cooking Plan: {short_goal} ({minutes}m)",
+        "prep_items": [
+            "Main protein/base + chopped aromatics (onion, garlic, ginger) & veggies",
+            "Oil/butter, salt, core spices & garnish laid out before turning on heat",
+            "Primary pan/pot, chopping board, knife & tasting spoon ready",
+        ],
+        "steps": [
+            f"Mise en place ({prep_mins}m): clear counter, wash & chop all ingredients, and set spices within reach.",
+            f"Active cook ({cook_mins}m): preheat pan, saute aromatics first, then cook main dish on controlled heat.",
+            f"Taste, plate & reset ({finish_mins}m): check salt/spice, plate up, and soak cookware before sitting down.",
+        ],
+    }
+
+
+def _deterministic_agent_plan(
+    utterance: str,
+    category: PlanCategory,
+    language: str,
+    bot_state: str,
+) -> Dict[str, Any]:
+    clean_goal = utterance.strip()[:240]
+    default_minutes = {
+        "cooking": 30,
+        "study": 25,
+        "coding": 35,
+        "writing": 25,
+        "fitness": 20,
+        "errand": 15,
+        "general": 25,
+    }[category]
+    minutes = _extract_duration_minutes(clean_goal, default_minutes)
+    first = first_step_done(clean_goal, language)
+
+    if category == "cooking":
+        details = _cooking_plan_details(clean_goal, minutes)
+        prep_label = "Ingredients & Kitchen Prep"
+        reply_by_lang = {
+            "hyderabadi": f"Hau bhai! {bot_state} ne tera {minutes}-min cooking plan ready kar diya — phone side rakh aur chulha on kar!",
+            "hinglish": f"Done bhai! {minutes}-min cooking plan ready hai — prep check kar aur Start daba ke kitchen mein lock in kar!",
+            "hindi": f"बढ़िया! तुम्हारा {minutes} मिनट का कुकिंग प्लान तैयार है — सामग्री चेक करो और अभी शुरू करो!",
+            "english": f"Locked in! I built your {minutes}-minute cooking plan with ingredients, prep, and timed steps — hit Start and let's cook.",
+        }
+    elif category == "coding":
+        details = {
+            "title": f"Coding Sprint: {clean_goal[:52]} ({minutes}m)",
+            "prep_items": [
+                "Open only the target repo/branch + close social tabs",
+                "Reproduce the bug or write down the exact acceptance check",
+                "Run existing test suite once to confirm baseline",
+            ],
+            "steps": [
+                "Scope & isolate (5m): open the exact file(s) and write a 1-line definition of done.",
+                f"Build the core change ({max(10, minutes - 10)}m): implement the smallest working diff without refactoring unrelated code.",
+                "Verify & commit (5m): run lint/tests, inspect git diff, and commit or open the PR.",
+            ],
+        }
+        prep_label = "Dev Environment Setup"
+        reply_by_lang = {
+            "hyderabadi": f"Scene set hai dost! {minutes}-min coding sprint ready — tabs band kar aur Start maar.",
+            "hinglish": f"Coding plan ready hai ({minutes}m) — distraction tabs band kar aur Start daba!",
+            "hindi": f"{minutes} मिनट का कोडिंग स्प्रिंट तैयार है — फ़ालतू टैब बंद करो और शुरू करो!",
+            "english": f"Your {minutes}-minute coding sprint is mapped out. Close extra tabs, hit Start, and ship the diff.",
+        }
+    elif category == "fitness":
+        details = {
+            "title": f"Workout Session: {clean_goal[:50]} ({minutes}m)",
+            "prep_items": [
+                "Water bottle filled + clear floor space / mat",
+                "Shoes on + phone on Do Not Disturb (music only)",
+                "2-minute dynamic warm-up ready",
+            ],
+            "steps": [
+                "Warm-up (3m): arm circles, hip openers, and light jumping jacks to raise heart rate.",
+                f"Main block ({max(10, minutes - 6)}m): complete 3 focused rounds with 45s rest between sets.",
+                "Cool-down (3m): stretch hamstrings/shoulders, hydrate, and log the session.",
+            ],
+        }
+        prep_label = "Workout Setup"
+        reply_by_lang = {
+            "hyderabadi": f"Chalo bhai, {minutes}-min workout plan ready — water bottle utha aur shuru ho ja!",
+            "hinglish": f"{minutes}-min workout plan ready hai — excuses band kar aur Start daba!",
+            "hindi": f"{minutes} मिनट का वर्कआउट प्लान तैयार है — पानी की बोतल रखो और शुरू करो!",
+            "english": f"{minutes}-minute workout ready. Fill your water bottle, tap Start, and get moving.",
+        }
+    elif category == "study":
+        details = {
+            "title": f"Study Plan: {clean_goal[:52]} ({minutes}m)",
+            "prep_items": [
+                "Open target notes/PDF + blank sheet or doc for active recall",
+                "Phone face-down in another room (zero reels)",
+                "Pick 1 chapter/topic only — no syllabus hopping",
+            ],
+            "steps": [
+                "Active read (10m): cover one focused section and highlight only core definitions/formulas.",
+                f"Recall without peeking ({max(8, minutes - 15)}m): write 5 bullet notes or solve 3 practice questions from memory.",
+                "Teach Back check (5m): explain the concept out loud in 30 seconds to lock it in.",
+            ],
+        }
+        prep_label = "Study Setup & Materials"
+        reply_by_lang = {
+            "hyderabadi": f"Hau! {minutes}-min study plan ready hai — phone door rakh aur Start maar ke padhai shuru kar.",
+            "hinglish": f"Tera {minutes}-min study plan ready hai — Start daba aur bina phone dekhe complete kar!",
+            "hindi": f"तुम्हारा {minutes} मिनट का स्टडी प्लान तैयार है — फ़ोन दूर रखो और अभी शुरू करो!",
+            "english": f"Your {minutes}-minute active-recall study plan is ready. Tap Start to arm the timer and checklist.",
+        }
+    elif category == "writing":
+        details = {
+            "title": f"Writing Plan: {clean_goal[:52]} ({minutes}m)",
+            "prep_items": [
+                "Blank document open with working title & 3-bullet outline",
+                "Reference links open in 1 tab only",
+                "Editing turned OFF until draft is done",
+            ],
+            "steps": [
+                "Outline (4m): write 3 bullet headings for opening, main points, and takeaway.",
+                f"Ugly first draft ({max(10, minutes - 9)}m): write straight through without backspacing or polishing.",
+                "Tighten & polish (5m): trim fluff, check clarity, and save/send final draft.",
+            ],
+        }
+        prep_label = "Writing Setup"
+        reply_by_lang = {
+            "hyderabadi": f"Ugly draft likhna shuru kar dost! {minutes}-min writing plan ready — Start daba.",
+            "hinglish": f"{minutes}-min writing plan ready hai — pehle rough draft likh, editing baad mein!",
+            "hindi": f"{minutes} मिनट का राइटिंग प्लान तैयार है — पहले रफ़ ड्राफ़्ट लिखो, एडिटिंग बाद में!",
+            "english": f"Mapped out a {minutes}-minute write-first, edit-second plan. Hit Start and get the ugly draft down.",
+        }
+    else:
+        details = {
+            "title": f"Action Plan: {clean_goal[:54]} ({minutes}m)",
+            "prep_items": [
+                "Clear distractions & put phone on Do Not Disturb",
+                "Gather the exact tools/items needed for step 1",
+                f"Commit to a single uninterrupted {minutes}-minute block",
+            ],
+            "steps": [
+                "Kickoff (5m): open the workspace and finish the smallest tangible starting action.",
+                f"Core execution ({max(10, minutes - 10)}m): push through the main chunk without switching tasks.",
+                "Wrap & verify (5m): review what is finished, tidy up, and claim your Lock In aura.",
+            ],
+        }
+        prep_label = "Quick Prep Checklist"
+        reply_by_lang = {
+            "hyderabadi": f"Plan set hai bhai! {minutes}-min Lock In block ready — Start daba aur khel khatam kar.",
+            "hinglish": f"Tera {minutes}-min action plan ready hai — Start daba aur turant shuru kar!",
+            "hindi": f"तुम्हारा {minutes} मिनट का एक्शन प्लान तैयार है — अभी शुरू करो!",
+            "english": f"I turned what you said into a {minutes}-minute action plan. Hit Start to load the checklist and timer.",
+        }
+
+    return {
+        "plan_id": f"plan_{uuid.uuid4().hex[:10]}",
+        "utterance": clean_goal,
+        "title": details["title"],
+        "category": category,
+        "agent_reply": reply_by_lang[language],
+        "prep_label": prep_label,
+        "prep_items": details["prep_items"],
+        "steps": details["steps"][:3],
+        "first_step_done": first["action"],
+        "recommended_timer_minutes": minutes,
+        "agent_actions": [
+            {
+                "tool": "load_checklist",
+                "label": f"Load {len(details['steps'][:3])} timed steps + {len(details['prep_items'])} prep items",
+                "args": {"steps_count": len(details["steps"][:3]), "prep_count": len(details["prep_items"])},
+            },
+            {
+                "tool": "set_timer",
+                "label": f"Set Focus Timer to {minutes} min",
+                "args": {"minutes": minutes},
+            },
+            {
+                "tool": "start_session",
+                "label": "Start Lock In timer immediately",
+                "args": {"auto_start_timer": True},
+            },
+        ],
+        "language": language,
+        "source": "mock",
+    }
+
+
+def build_agentic_plan(
+    *,
+    utterance: str,
+    character: Character = "male",
+    language: Language = "hyderabadi",
+    roast_tier: RoastTier = "clean",
+    bot_state: str = "Performative Bot",
+) -> Dict[str, Any]:
+    """Turn what the user says (cooking plan, study sprint, workout, coding, etc.)
+    into an executable agent plan with prep/ingredients, 3 concrete steps, timer, and tool actions.
+    Uses Sarvam 105B when configured; falls back cleanly to the deterministic planner in mock mode.
+    """
+    lang = normalize_language(language)
+    clean_goal = (utterance or "").strip()[:300]
+    category = _detect_plan_category(clean_goal)
+    fallback = _deterministic_agent_plan(clean_goal, category, lang, bot_state)
+
+    use_mock = (os.environ.get("USE_MOCK_SARVAM") or "").strip().lower() in {"1", "true", "yes"} or not (
+        os.environ.get("SARVAM_API_KEY") or ""
+    ).strip()
+    if use_mock:
+        return fallback
+
+    try:
+        from sarvamai import SarvamAI
+
+        client = SarvamAI(api_subscription_key=os.environ["SARVAM_API_KEY"], timeout=30)
+        prompt = (
+            f"You are {bot_state}, an energetic agentic LOCK IN co-pilot ({character}, roast_tier={roast_tier}). "
+            f"The user asked: '{clean_goal}'. Detected category: {category}. "
+            f"Reply in {lang} (Roman script for hyderabadi/hinglish/english, Devanagari for hindi). "
+            "Build a practical, concrete plan they can start immediately. If it is a cooking plan, list actual "
+            "ingredients & kitchen prep in prep_items and 3 timed cooking steps in steps. "
+            "Return ONLY valid JSON with keys: "
+            '{"title":"short title","agent_reply":"1-2 upbeat sentences","prep_label":"e.g. Ingredients & Prep",'
+            '"prep_items":["3 to 4 crisp items"],"steps":["step 1","step 2","step 3"],'
+            '"first_step_done":"1 immediate action","recommended_timer_minutes":30}'
+        )
+        resp = client.chat.completions(
+            messages=[
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": clean_goal},
+            ],
+            model="sarvam-105b-conversations",
+            max_tokens=600,
+        )
+        raw = (resp.choices[0].message.content or "").strip()
+        raw = re.sub(r"^```(?:json)?\s*", "", raw)
+        raw = re.sub(r"\s*```$", "", raw)
+        start, end = raw.find("{"), raw.rfind("}")
+        if start == -1 or end <= start:
+            raise ValueError("no JSON object in agentic plan response")
+        data = json.loads(raw[start : end + 1])
+        steps = [str(s).strip() for s in data.get("steps", []) if str(s).strip()][:3]
+        prep_items = [str(p).strip() for p in data.get("prep_items", []) if str(p).strip()][:5]
+        minutes = int(data.get("recommended_timer_minutes") or fallback["recommended_timer_minutes"])
+        minutes = max(5, min(120, minutes))
+        if len(steps) < 3 or not data.get("agent_reply"):
+            raise ValueError("incomplete live agent plan")
+        return {
+            **fallback,
+            "title": str(data.get("title") or fallback["title"]).strip()[:120],
+            "agent_reply": str(data["agent_reply"]).strip()[:360],
+            "prep_label": str(data.get("prep_label") or fallback["prep_label"]).strip()[:60],
+            "prep_items": prep_items or fallback["prep_items"],
+            "steps": steps,
+            "first_step_done": str(data.get("first_step_done") or fallback["first_step_done"]).strip()[:200],
+            "recommended_timer_minutes": minutes,
+            "agent_actions": [
+                {
+                    "tool": "load_checklist",
+                    "label": f"Load {len(steps)} timed steps + {len(prep_items or fallback['prep_items'])} prep items",
+                    "args": {"steps_count": len(steps), "prep_count": len(prep_items or fallback["prep_items"])},
+                },
+                {
+                    "tool": "set_timer",
+                    "label": f"Set Focus Timer to {minutes} min",
+                    "args": {"minutes": minutes},
+                },
+                {
+                    "tool": "start_session",
+                    "label": "Start Lock In timer immediately",
+                    "args": {"auto_start_timer": True},
+                },
+            ],
+            "source": "sarvam-105b-conversations",
+        }
+    except Exception as exc:
+        logger.warning("Agentic plan live Sarvam call failed; using deterministic fallback: %s", exc)
+        return fallback

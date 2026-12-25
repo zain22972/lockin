@@ -99,7 +99,8 @@ def test_agent_blueprint_and_session_skeleton(monkeypatch):
     assert bp_data["speaker"] == "aparna_hi_customer"
     assert bp_data["language_code"] == "hi-IN"
     assert "AsyncSamvaadAgent" in bp_data["python_sdk_snippet"]
-    assert len(bp_data["tools"]) == 3
+    assert len(bp_data["tools"]) == 4
+    assert any(t["name"] == "build_action_plan" for t in bp_data["tools"])
 
     sess = client.post(
         "/agent/session",
@@ -119,3 +120,51 @@ def test_agent_blueprint_and_session_skeleton(monkeypatch):
     assert s_data["interaction_config"]["sample_rate"] == 16000
     assert s_data["interaction_config"]["interaction_type"] == "CALL"
     assert len(s_data["preview_transcript"]) == 3
+
+
+def test_agent_plan_builds_cooking_plan_and_respects_duration(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_SARVAM", "true")
+
+    resp = client.post(
+        "/agent/plan",
+        json={
+            "utterance": "Help me make a 35 min Hyderabadi chicken biryani cooking plan",
+            "character": "male",
+            "language": "english",
+            "roast_tier": "clean",
+            "bot_state": "Locked In Bot",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["category"] == "cooking"
+    assert data["recommended_timer_minutes"] == 35
+    assert "Biryani" in data["title"]
+    assert len(data["prep_items"]) >= 3
+    assert len(data["steps"]) == 3
+    assert any(a["tool"] == "start_session" for a in data["agent_actions"])
+
+    # Also verify /task classifies cooking utterances properly
+    task_resp = client.post(
+        "/task",
+        json={"task": "Cook paneer butter masala for dinner", "language": "english"},
+    )
+    assert task_resp.status_code == 200
+    assert task_resp.json()["task_type"] == "cooking"
+
+
+def test_agent_plan_study_and_validation(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_SARVAM", "true")
+
+    study = client.post(
+        "/agent/plan",
+        json={"utterance": "Study OS deadlocks for 45 mins", "language": "hyderabadi"},
+    )
+    assert study.status_code == 200
+    s_data = study.json()
+    assert s_data["category"] == "study"
+    assert s_data["recommended_timer_minutes"] == 45
+    assert len(s_data["steps"]) == 3
+
+    bad = client.post("/agent/plan", json={"utterance": " "})
+    assert bad.status_code == 422

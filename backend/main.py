@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 load_dotenv()  # loads .env; never overrides real env vars
 
+from backend.routes.coop import router as coop_router
 from backend.routes.sarvam_labs import router as sarvam_labs_router
 from backend.services.sarvam_llm import roast_and_plan
 from backend.services.sarvam_stt import transcribe
@@ -41,6 +42,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(sarvam_labs_router)
+app.include_router(coop_router)
 
 
 # ---------- schemas ----------
