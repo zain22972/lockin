@@ -20,12 +20,40 @@ import type {
 
 const API = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 const TIMEOUT_MS = 60000;
+const BYOK_STORAGE_KEY = "lockin_sarvam_api_key";
+
+/** Read optional per-session BYOK Sarvam API key (stored only in sessionStorage). */
+export function getSessionSarvamKey(): string {
+  try {
+    return (window.sessionStorage.getItem(BYOK_STORAGE_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+/** Save or clear optional per-session BYOK Sarvam API key. */
+export function setSessionSarvamKey(key: string): void {
+  try {
+    const clean = key.trim();
+    if (clean) window.sessionStorage.setItem(BYOK_STORAGE_KEY, clean);
+    else window.sessionStorage.removeItem(BYOK_STORAGE_KEY);
+  } catch {
+    /* ignore storage failures */
+  }
+}
+
+function authHeaders(existing?: HeadersInit): Headers {
+  const h = new Headers(existing);
+  const byok = getSessionSarvamKey();
+  if (byok) h.set("X-Sarvam-Api-Key", byok);
+  return h;
+}
 
 async function request<T>(path: string, init: RequestInit): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${API}${path}`, { ...init, signal: ctrl.signal });
+    const res = await fetch(`${API}${path}`, { ...init, headers: authHeaders(init.headers), signal: ctrl.signal });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
       throw new Error(`API ${res.status}: ${text.slice(0, 140) || res.statusText}`);
@@ -184,6 +212,96 @@ export function buildAgentPlan(payload: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+}
+
+export interface AgentPlanStreamHandlers {
+  onStatus?: (stage: string, message: string) => void;
+  onMeta?: (meta: Partial<AgentPlanResponse>) => void;
+  onPrep?: (item: string) => void;
+  onStep?: (step: string) => void;
+}
+
+/**
+ * Stream an agentic plan over SSE (`POST /agent/plan/stream`), progressively firing
+ * callbacks for status, meta, prep items, and steps. Falls back cleanly to `buildAgentPlan`
+ * when a mock or proxy responds with plain JSON instead of `text/event-stream`.
+ */
+export async function streamAgentPlan(
+  payload: {
+    utterance: string;
+    character: Character;
+    language: Language;
+    roast_tier: RoastTier;
+    bot_state: string;
+  },
+  handlers: AgentPlanStreamHandlers = {},
+): Promise<AgentPlanResponse> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(`${API}/agent/plan/stream`, {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json", Accept: "text/event-stream" }),
+      body: JSON.stringify(payload),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) {
+      return await buildAgentPlan(payload);
+    }
+    const ctype = res.headers.get("content-type") || "";
+    if (!ctype.includes("text/event-stream") || !res.body) {
+      return (await res.json()) as AgentPlanResponse;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalPlan: AgentPlanResponse | null = null;
+
+    const handleFrame = (rawFrame: string) => {
+      let eventName = "message";
+      const dataLines: string[] = [];
+      for (const line of rawFrame.split("\n")) {
+        if (line.startsWith("event:")) eventName = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+      }
+      if (!dataLines.length) return;
+      try {
+        const parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+        if (eventName === "status") {
+          handlers.onStatus?.(String(parsed.stage ?? ""), String(parsed.message ?? ""));
+        } else if (eventName === "meta") {
+          handlers.onMeta?.(parsed as Partial<AgentPlanResponse>);
+        } else if (eventName === "prep" && typeof parsed.item === "string") {
+          handlers.onPrep?.(parsed.item);
+        } else if (eventName === "step" && typeof parsed.step === "string") {
+          handlers.onStep?.(parsed.step);
+        } else if (eventName === "plan") {
+          finalPlan = parsed as unknown as AgentPlanResponse;
+        }
+      } catch {
+        /* skip malformed SSE frame */
+      }
+    };
+
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const frames = buffer.split("\n\n");
+      buffer = frames.pop() ?? "";
+      for (const f of frames) {
+        if (f.trim()) handleFrame(f);
+      }
+    }
+    if (buffer.trim()) handleFrame(buffer);
+    if (finalPlan) return finalPlan;
+    return await buildAgentPlan(payload);
+  } catch {
+    return await buildAgentPlan(payload);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /* ----------------- Co-op Lock In Squad Rooms ----------------- */

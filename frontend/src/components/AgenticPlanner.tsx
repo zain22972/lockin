@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { buildAgentPlan, submitVoice, voiceBlobSupported } from "../api";
+import { getSessionSarvamKey, streamAgentPlan, submitVoice, voiceBlobSupported } from "../api";
 import type { AgentPlanResponse, Character, Language, PlanCategory, RoastTier } from "../types";
 
 interface AgenticPlannerProps {
@@ -9,6 +9,37 @@ interface AgenticPlannerProps {
   botState: string;
   onLaunchPlan: (plan: AgentPlanResponse, autoStartTimer: boolean) => void;
   onToast: (msg: string) => void;
+}
+
+interface BrowserSpeechRecognitionEvent {
+  resultIndex: number;
+  results: ArrayLike<{
+    isFinal: boolean;
+    0: { transcript: string };
+  }>;
+}
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  maxAlternatives: number;
+  onresult: ((ev: BrowserSpeechRecognitionEvent) => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
 const CATEGORY_META: Record<PlanCategory, { icon: string; label: string }> = {
@@ -23,8 +54,8 @@ const CATEGORY_META: Record<PlanCategory, { icon: string; label: string }> = {
 
 const EXAMPLE_GOALS = [
   { icon: "🍛", text: "Help me make a 35 min Hyderabadi chicken biryani cooking plan" },
+  { icon: "🍜", text: "Make masala maggi with cheese and egg in 12 min" },
   { icon: "🥘", text: "Quick 20 min paneer dinner cooking plan" },
-  { icon: "🍝", text: "25 min loaded pasta cooking plan" },
   { icon: "📚", text: "45 min RAG embeddings study plan" },
 ];
 
@@ -39,12 +70,15 @@ export function AgenticPlanner({
   const [utterance, setUtterance] = useState("");
   const [loading, setLoading] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [streamStatus, setStreamStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [plan, setPlan] = useState<AgentPlanResponse | null>(null);
   const [prepChecked, setPrepChecked] = useState<boolean[]>([]);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const speechRef = useRef<BrowserSpeechRecognition | null>(null);
+  const spokenBufferRef = useRef<string>("");
 
   async function generatePlan(rawInput?: string) {
     const text = (rawInput ?? utterance).trim();
@@ -54,19 +88,66 @@ export function AgenticPlanner({
     }
     setLoading(true);
     setError(null);
+    setUtterance(text);
+    setStreamStatus(`🎙 Reading: “${text}”…`);
+
+    // Progressive streaming state
+    let partial: Partial<AgentPlanResponse> = {
+      utterance: text,
+      prep_items: [],
+      steps: [],
+      agent_actions: [],
+    };
+
     try {
-      const res = await buildAgentPlan({
-        utterance: text,
-        character,
-        language,
-        roast_tier: roastTier,
-        bot_state: botState,
-      });
+      const res = await streamAgentPlan(
+        {
+          utterance: text,
+          character,
+          language,
+          roast_tier: roastTier,
+          bot_state: botState,
+        },
+        {
+          onStatus: (_stage, message) => {
+            setStreamStatus(message);
+          },
+          onMeta: (meta) => {
+            partial = { ...partial, ...meta, prep_items: [], steps: [] };
+            setPlan({
+              plan_id: meta.plan_id ?? "streaming",
+              utterance: text,
+              title: meta.title ?? text,
+              category: meta.category ?? "general",
+              agent_reply: meta.agent_reply ?? "",
+              prep_label: meta.prep_label ?? "Prep Checklist",
+              prep_items: [],
+              steps: [],
+              first_step_done: "",
+              recommended_timer_minutes: meta.recommended_timer_minutes ?? 25,
+              agent_actions: [],
+              language,
+              source: meta.source ?? "streaming",
+            });
+          },
+          onPrep: (item) => {
+            const nextPrep = [...(partial.prep_items ?? []), item];
+            partial = { ...partial, prep_items: nextPrep };
+            setPlan((prev) => (prev ? { ...prev, prep_items: nextPrep } : prev));
+          },
+          onStep: (step) => {
+            const nextSteps = [...(partial.steps ?? []), step];
+            partial = { ...partial, steps: nextSteps };
+            setPlan((prev) => (prev ? { ...prev, steps: nextSteps } : prev));
+          },
+        },
+      );
       setPlan(res);
       setPrepChecked(Array(res.prep_items.length).fill(false));
-      setUtterance(text);
+      setStreamStatus(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not generate agent plan.");
+      setStreamStatus(null);
     } finally {
       setLoading(false);
     }
@@ -74,9 +155,76 @@ export function AgenticPlanner({
 
   async function toggleVoicePlan() {
     if (recording) {
+      if (speechRef.current) {
+        speechRef.current.stop();
+        return;
+      }
       recorderRef.current?.stop();
       return;
     }
+
+    const hasLiveSarvamKey = Boolean(getSessionSarvamKey());
+    const SpeechCtor = getSpeechRecognitionCtor();
+
+    // Use live streaming browser Web Speech API when no BYOK Sarvam key is set so the mic
+    // ALWAYS transcribes what you actually say in real time instead of a mock placeholder.
+    if (!hasLiveSarvamKey && SpeechCtor) {
+      try {
+        const recog = new SpeechCtor();
+        recog.lang = language === "hindi" ? "hi-IN" : "en-IN";
+        recog.interimResults = true;
+        recog.continuous = false;
+        recog.maxAlternatives = 1;
+        spokenBufferRef.current = "";
+        speechRef.current = recog;
+
+        recog.onresult = (ev) => {
+          let full = "";
+          for (let i = 0; i < ev.results.length; i += 1) {
+            full += ev.results[i][0].transcript;
+          }
+          const clean = full.trim();
+          spokenBufferRef.current = clean;
+          if (clean) {
+            setUtterance(clean);
+            setStreamStatus(`🎙 Hearing live: “${clean}”`);
+          }
+        };
+
+        recog.onerror = (ev) => {
+          setRecording(false);
+          speechRef.current = null;
+          setStreamStatus(null);
+          if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+            setError("Microphone permission blocked — allow mic access or type your plan request.");
+          } else if (ev.error !== "no-speech" && ev.error !== "aborted") {
+            setError(`Voice capture error (${ev.error || "unknown"}) — try again or type your request.`);
+          }
+        };
+
+        recog.onend = () => {
+          setRecording(false);
+          speechRef.current = null;
+          const finalText = spokenBufferRef.current.trim();
+          if (finalText.length >= 2) {
+            onToast(`🎙 Heard: “${finalText}”`);
+            void generatePlan(finalText);
+          } else {
+            setStreamStatus(null);
+          }
+        };
+
+        setError(null);
+        setRecording(true);
+        setStreamStatus("🎙 Listening live — speak your cooking or Lock In plan…");
+        recog.start();
+        return;
+      } catch {
+        speechRef.current = null;
+      }
+    }
+
+    // Live Sarvam Saaras STT path (when BYOK key is set or browser lacks Web Speech API)
     if (!voiceBlobSupported()) {
       setError("Mic recording is not supported in this browser — type what you want to plan instead.");
       return;
@@ -96,8 +244,8 @@ export function AgenticPlanner({
         void (async () => {
           setLoading(true);
           setError(null);
+          setStreamStatus("🎙 Transcribing via Sarvam Saaras STT…");
           try {
-            // Transcribe via Saaras ASR, then feed what the user said straight into the Agentic Planner
             const voiceRes = await submitVoice(blob, {
               roast_intensity: 50,
               swear_filter: roastTier === "clean",
@@ -111,12 +259,14 @@ export function AgenticPlanner({
             const spoken = (voiceRes.transcript || "").trim();
             if (!spoken) {
               setError("Could not hear words clearly — try speaking again or typing.");
+              setStreamStatus(null);
               return;
             }
             onToast(`🎙 Agent heard: “${spoken}”`);
             await generatePlan(spoken);
           } catch (err) {
             setError(err instanceof Error ? err.message : "Voice transcription failed.");
+            setStreamStatus(null);
           } finally {
             setLoading(false);
           }
@@ -125,6 +275,7 @@ export function AgenticPlanner({
       rec.start();
       setRecording(true);
       setError(null);
+      setStreamStatus("🎙 Recording for Sarvam Saaras… tap ■ when done.");
     } catch {
       setError("Microphone blocked — allow mic access or type your plan request.");
     }
@@ -146,15 +297,16 @@ export function AgenticPlanner({
     <section className="panel agentic-panel" data-testid="agentic-planner">
       <div className="agentic-head">
         <div>
-          <span className="agentic-kicker">AGENTIC CO-PILOT · VOICE OR TEXT → INSTANT START</span>
+          <span className="agentic-kicker">AGENTIC CO-PILOT · LIVE VOICE &amp; SSE STREAMING</span>
           <h2 className="section-title">TELL THE AGENT WHAT TO PLAN</h2>
         </div>
-        <span className="agentic-badge">🤖 Cooking · Study · Sprint</span>
+        <span className="agentic-badge">🤖 Live Stream · Cooking · Study</span>
       </div>
 
       <p className="muted agentic-desc">
-        Speak or type anything — like a <b>cooking plan</b>, study session, or workout. The agent extracts
-        ingredients/prep, builds 3 timed steps, picks the right timer, and starts your Lock In session for you.
+        Speak or type anything — like <b>“make masala maggi with cheese and egg in 12 min”</b> or a{" "}
+        <b>biryani cooking plan</b>. Your voice streams live, the agent builds ingredients/prep + 3 timed steps
+        from your exact words, and starts your Focus Timer in one click.
       </p>
 
       <div className="agentic-input-row">
@@ -169,8 +321,8 @@ export function AgenticPlanner({
           }}
           placeholder={
             recording
-              ? "🎙 Listening… tell me what you want to cook or lock in on"
-              : "e.g. Help me make a 30 min chicken biryani cooking plan"
+              ? "🎙 Listening live… tell me what you want to cook or lock in on"
+              : "e.g. Make masala maggi with cheese and egg in 12 min"
           }
           disabled={loading}
           maxLength={300}
@@ -181,7 +333,7 @@ export function AgenticPlanner({
           onClick={() => void toggleVoicePlan()}
           disabled={loading}
           aria-label={recording ? "Stop recording agent request" : "Speak to agent"}
-          title="Speak to agent"
+          title="Live voice stream to agent"
         >
           {recording ? "■" : "🎙"}
         </button>
@@ -192,9 +344,16 @@ export function AgenticPlanner({
           disabled={loading || !utterance.trim()}
           data-testid="agentic-build-btn"
         >
-          {loading ? "Planning…" : "✨ Build Plan"}
+          {loading ? "Streaming…" : "✨ Build Plan"}
         </button>
       </div>
+
+      {streamStatus && (
+        <div className="agentic-stream-bar" role="status" aria-live="polite" data-testid="agentic-stream-status">
+          <span className="stream-dot" aria-hidden="true" />
+          <span>{streamStatus}</span>
+        </div>
+      )}
 
       <div className="agentic-chips" aria-label="Example agentic goals">
         {EXAMPLE_GOALS.map((ex) => (
@@ -222,7 +381,7 @@ export function AgenticPlanner({
           </div>
 
           <h3 className="agentic-plan-title">{plan.title}</h3>
-          <p className="agentic-reply">“{plan.agent_reply}”</p>
+          {plan.agent_reply && <p className="agentic-reply">“{plan.agent_reply}”</p>}
 
           <div className="agentic-columns">
             <div className="agentic-box">
@@ -255,20 +414,23 @@ export function AgenticPlanner({
             </div>
           </div>
 
-          <div className="agentic-tools-strip" aria-label="Agent actions to execute">
-            <span className="agentic-tools-kicker">AGENT TOOLS READY:</span>
-            {plan.agent_actions.map((act) => (
-              <span key={act.tool} className="agentic-tool-chip">
-                ⚡ {act.label}
-              </span>
-            ))}
-          </div>
+          {plan.agent_actions.length > 0 && (
+            <div className="agentic-tools-strip" aria-label="Agent actions to execute">
+              <span className="agentic-tools-kicker">AGENT TOOLS READY:</span>
+              {plan.agent_actions.map((act) => (
+                <span key={act.tool} className="agentic-tool-chip">
+                  ⚡ {act.label}
+                </span>
+              ))}
+            </div>
+          )}
 
           <div className="agentic-launch-row">
             <button
               type="button"
               className="btn btn-gold agentic-start-btn"
               onClick={() => handleLaunch(true)}
+              disabled={loading || plan.steps.length === 0}
               data-testid="agentic-start-now"
             >
               🚀 Load Plan &amp; Start {plan.recommended_timer_minutes}m Timer Now
@@ -277,6 +439,7 @@ export function AgenticPlanner({
               type="button"
               className="btn btn-ghost"
               onClick={() => handleLaunch(false)}
+              disabled={loading || plan.steps.length === 0}
               data-testid="agentic-load-only"
             >
               📋 Load Checklist Only

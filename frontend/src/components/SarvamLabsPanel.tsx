@@ -170,15 +170,16 @@ export function SarvamLabsPanel({
 
           <p className="muted labs-desc">
             Maps directly to <code>POST /doc-ai/v1/job/parse</code>, <code>/status</code>, and <code>/results</code>{" "}
-            using <code>api-subscription-key</code>. Upload a PDF/image/DOCX or test with a sample study file.
+            using <code>api-subscription-key</code>. Upload a real PDF/DOCX/TXT/MD/image (real text is extracted
+            locally even without credits; add your Sarvam key in <b>Customize</b> for live <code>sarvam-vision-v1</code>).
           </p>
 
           <div className="labs-form">
             <label className="labs-field">
-              <span>Upload document (PDF, PNG, JPG, DOCX)</span>
+              <span>Upload document (PDF, DOCX, TXT, MD, PNG, JPG)</span>
               <input
                 type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.docx,.zip"
+                accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.docx,.txt,.md,.zip"
                 onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
               />
             </label>

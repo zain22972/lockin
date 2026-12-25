@@ -1,4 +1,5 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { getSessionSarvamKey, setSessionSarvamKey } from "../api";
 import {
   AURA_COLORS,
   CHECKIN_CONFIG,
@@ -83,6 +84,8 @@ export function BotDrawer({
 }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(open, panelRef, onClose);
+  const [apiKeyDraft, setApiKeyDraft] = useState(() => getSessionSarvamKey());
+  const [apiKeySaved, setApiKeySaved] = useState(() => Boolean(getSessionSarvamKey()));
   if (!open) return null;
 
   const character: Character = settings.character;
@@ -335,6 +338,53 @@ export function BotDrawer({
               Foreground only: check-ins fire while this tab is open with unchecked steps. Answering gives +3 momentum; ignoring
               for 2 minutes costs 3.
             </p>
+          </section>
+
+          <section className="drawer-section" aria-labelledby="drawer-sarvam-key-title">
+            <h3 className="drawer-subtitle" id="drawer-sarvam-key-title">
+              Sarvam API Key{" "}
+              <span className="drawer-saved">{apiKeySaved ? "LIVE (BYOK)" : "optional"}</span>
+            </h3>
+            <p className="drawer-hint">
+              Paste your key from <code>indus.sarvam.ai</code> to switch this browser tab to live Sarvam 105B,
+              Saaras STT, Bulbul TTS &amp; Document AI. Kept in <code>sessionStorage</code> only.
+            </p>
+            <div className="drawer-key-row">
+              <input
+                type="password"
+                className="checklist-add-input"
+                value={apiKeyDraft}
+                onChange={(e) => setApiKeyDraft(e.target.value)}
+                placeholder="sk_... (optional live key)"
+                aria-label="Sarvam API Key"
+                autoComplete="off"
+                data-testid="byok-sarvam-input"
+              />
+              <button
+                type="button"
+                className="btn btn-neon"
+                onClick={() => {
+                  setSessionSarvamKey(apiKeyDraft);
+                  setApiKeySaved(Boolean(apiKeyDraft.trim()));
+                }}
+                data-testid="byok-sarvam-save"
+              >
+                Use
+              </button>
+              {apiKeySaved && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setApiKeyDraft("");
+                    setSessionSarvamKey("");
+                    setApiKeySaved(false);
+                  }}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
           </section>
 
           <section className="drawer-section" aria-labelledby="drawer-demo-title">
