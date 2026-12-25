@@ -174,5 +174,105 @@ export async function mockApi(page: Page, plan: Partial<MockPlan> = {}): Promise
     });
   });
 
+  await page.route("**/agent/plan**", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    const body = (route.request().postDataJSON() ?? {}) as { utterance?: string };
+    const utterance = body.utterance ?? "Make a 35 min Hyderabadi chicken biryani cooking plan";
+    return json(route, {
+      plan_id: "plan_e2e01",
+      utterance,
+      title: "Hyderabadi Chicken Biryani — 35 Min Plan",
+      category: "cooking",
+      agent_reply: "Locked in! Your 35-minute cooking plan is ready — hit Start and let's cook.",
+      prep_label: "Ingredients & Kitchen Prep",
+      prep_items: [
+        "Basmati rice (1.5 cups, soaked) + chicken (350g)",
+        "2 sliced onions, ginger-garlic paste, curd, mint & coriander",
+        "Whole spices, biryani masala, ghee & heavy pot",
+      ],
+      steps: [
+        "Prep & parboil (9m): soak rice, chop onions/herbs, and marinate chicken.",
+        "Sear & layer (19m): brown onions, cook chicken 70%, layer rice + mint.",
+        "Dum & plate (7m): seal lid on low flame, rest 5 min, fluff and serve.",
+      ],
+      first_step_done: "Clear the counter, lay out all ingredients and pans, and put water/oil on heat right now",
+      recommended_timer_minutes: 35,
+      agent_actions: [
+        { tool: "load_checklist", label: "Load 3 timed steps + 3 prep items", args: { steps_count: 3 } },
+        { tool: "set_timer", label: "Set Focus Timer to 35 min", args: { minutes: 35 } },
+        { tool: "start_session", label: "Start Lock In timer immediately", args: { auto_start_timer: true } },
+      ],
+      language: "english",
+      source: "mock",
+    });
+  });
+
+  const coopMembers = [
+    {
+      id: "mem_host1",
+      name: "Zain",
+      is_host: true,
+      is_demo: false,
+      character: "male",
+      tier: "mid",
+      score: 60,
+      task: "Getting ready to lock in",
+      steps_done: 0,
+      steps_total: 3,
+      timer_phase: "idle",
+      updated_at: new Date().toISOString(),
+    },
+  ];
+  const coopNudges = [
+    { id: "n1", sender: "LOCK IN", text: "Zain opened squad room LOCK-E2E1.", kind: "system", at: new Date().toISOString() },
+  ];
+  const coopRoomSnapshot = () => ({
+    code: "LOCK-E2E1",
+    member_id: "mem_host1",
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    members: coopMembers,
+    member_count: coopMembers.length,
+    squad_aura: coopMembers.length * 40 + 60,
+    nudges: coopNudges,
+  });
+
+  await page.route("**/coop/rooms**", async (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    const url = req.url();
+    if (url.endsWith("/demo-buddy")) {
+      if (coopMembers.length < 2) {
+        coopMembers.push({
+          id: "mem_demo1",
+          name: "Aisha (Squad)",
+          is_host: false,
+          is_demo: true,
+          character: "female",
+          tier: "good",
+          score: 82,
+          task: "DBMS Normalization Unit 3",
+          steps_done: 2,
+          steps_total: 3,
+          timer_phase: "running",
+          updated_at: new Date().toISOString(),
+        });
+      }
+      return json(route, coopRoomSnapshot());
+    }
+    if (url.endsWith("/nudge")) {
+      const payload = (req.postDataJSON() ?? {}) as { message?: string };
+      coopNudges.push({
+        id: `n${coopNudges.length + 1}`,
+        sender: "Zain",
+        text: payload.message ?? "Lock in!",
+        kind: "hype",
+        at: new Date().toISOString(),
+      });
+      return json(route, coopRoomSnapshot());
+    }
+    return json(route, coopRoomSnapshot());
+  });
+
   return calls;
 }

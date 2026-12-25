@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { mockApi } from "./mock-api";
 
-test("cards binder filters, 18-card codex, and inspect modal", async ({ page }) => {
+test("30-card binder filters, series 2 search, locked preview, and starter pack", async ({ page }) => {
   await mockApi(page);
   await page.goto("/?seed=1&tab=cards");
 
   await expect(page.getByTestId("card-binder")).toBeVisible();
   await expect(page.locator(".binder-item")).toHaveCount(6);
-  await expect(page.locator(".binder-sub")).toContainText("6/18 unique collected");
+  await expect(page.locator(".binder-sub")).toContainText("6/30 unique collected");
 
   // Filter by Legendary
   await page.getByRole("button", { name: "Legendary", exact: true }).click();
@@ -19,11 +19,81 @@ test("cards binder filters, 18-card codex, and inspect modal", async ({ page }) 
   await expect(page.getByRole("button", { name: "BACK TO BINDER" })).toBeVisible();
   await page.getByRole("button", { name: "BACK TO BINDER" }).click();
 
-  // Switch to Codex view with All rarities -> 18 cards total (6 owned + 12 locked)
+  // Switch to Available (30) view with All rarities -> 30 cards total (6 owned + 24 locked)
   await page.getByRole("button", { name: "All", exact: true }).click();
-  await page.getByRole("button", { name: /Codex \(18\)/ }).click();
+  await page.getByRole("button", { name: /Available \(30\)/ }).click();
   await expect(page.getByTestId("codex-grid")).toBeVisible();
-  await expect(page.getByTestId("codex-card-locked")).toHaveCount(12);
+  await expect(page.getByTestId("codex-card-locked")).toHaveCount(24);
+
+  // Search for a Series 2 Kitchen card and click to view its Unlock Preview
+  await page.getByTestId("binder-search").fill("Biryani");
+  await expect(page.getByTestId("codex-card-locked")).toHaveCount(1);
+  await page.locator(".codex-slot-locked").first().click();
+  await expect(page.getByRole("dialog")).toContainText("HOW TO UNLOCK THIS CARD");
+  await page.getByRole("button", { name: "BACK TO BINDER" }).click();
+
+  // Claim Free Starter Pack
+  await page.getByTestId("claim-starter-pack").click();
+  await expect(page.locator(".pack-modal")).toContainText("NEW DROP!");
+  await page.getByRole("button", { name: "TAP TO OPEN PACK" }).click();
+  await page.getByRole("button", { name: /ADD TO BINDER/ }).click();
+});
+
+test("always-visible Lock In checklist + Agentic Cooking Plan auto-starts timer", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/");
+
+  // Pre-Flight Lock In Checklist is visible immediately on load
+  const checklist = page.getByTestId("lockin-checklist");
+  await expect(checklist).toBeVisible();
+  await expect(checklist.locator(".preflight-steps li")).toHaveCount(3);
+
+  // Add a custom Pre-Flight item
+  await page.getByTestId("preflight-add-input").fill("Fill water bottle");
+  await page.getByTestId("preflight-add-btn").click();
+  await expect(checklist.locator(".preflight-steps li")).toHaveCount(4);
+
+  // Ask the Agentic Planner for a cooking plan
+  await page.getByTestId("agentic-input").fill("Help me make a 35 min Hyderabadi chicken biryani cooking plan");
+  await page.getByTestId("agentic-build-btn").click();
+
+  const planOut = page.getByTestId("agentic-plan-output");
+  await expect(planOut).toBeVisible();
+  await expect(planOut).toContainText("COOKING PLAN · 35 MIN");
+  await expect(planOut).toContainText("Ingredients & Kitchen Prep");
+
+  // Launch plan & auto-start timer!
+  await page.getByTestId("agentic-start-now").click();
+
+  await expect(page.locator(".result-panel")).toBeVisible();
+  await expect(page.getByTestId("plan-prep-box")).toBeVisible();
+  await expect(page.locator(".steps li")).toHaveCount(3);
+  await expect(page.getByTestId("timer-card")).toHaveAttribute("data-phase", "running");
+});
+
+test("multi-person Co-op Lock In Squad room create, add buddy, and nudge", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/?tab=squad");
+
+  await expect(page.getByTestId("coop-panel")).toBeVisible();
+  await page.getByTestId("coop-create-btn").click();
+
+  await expect(page.getByTestId("coop-active-room")).toBeVisible();
+  await expect(page.getByTestId("coop-room-code")).toHaveText("LOCK-E2E1");
+  await expect(page.getByTestId("coop-member")).toHaveCount(1);
+
+  // Add Demo Buddy so a second person joins the room
+  await page.getByTestId("coop-demo-buddy-btn").click();
+  await expect(page.getByTestId("coop-member")).toHaveCount(2);
+
+  // Send a squad nudge
+  await page.getByTestId("coop-nudge-input").fill("No reels until step 3!");
+  await page.getByTestId("coop-nudge-send").click();
+  await expect(page.getByTestId("coop-nudge-feed")).toContainText("No reels until step 3!");
+
+  // Switch back to Lock In tab -> live Co-op room banner stays visible
+  await page.getByRole("tab", { name: /Lock In/ }).click();
+  await expect(page.getByTestId("coop-live-banner")).toContainText("LOCK-E2E1");
 });
 
 test("sarvam labs document ai and voice agent skeletons work end-to-end", async ({ page }) => {

@@ -111,6 +111,7 @@ describe("central card-drop engine", () => {
       "streak_milestone",
       "checkin_answered",
       "boss_fight_revision_complete",
+      "coop_session",
     ];
     for (const type of types) {
       const award = awardCard(ev(type, `id:${type}`), [], () => 0.5);
@@ -125,16 +126,16 @@ describe("central card-drop engine", () => {
 });
 
 describe("Series 1 collectible catalog", () => {
-  it("defines 18 unique cards spanning all rarities, tiers, and characters", () => {
-    expect(CATALOG_SIZE).toBe(18);
-    expect(CARD_CATALOG).toHaveLength(18);
+  it("defines 30 unique cards across Series 1 (18) and Series 2 (12)", () => {
+    expect(CATALOG_SIZE).toBe(30);
+    expect(CARD_CATALOG).toHaveLength(30);
 
     const ids = new Set(CARD_CATALOG.map((c) => c.catalogId));
     const numbers = new Set(CARD_CATALOG.map((c) => c.seriesNumber));
     const names = new Set(CARD_CATALOG.map((c) => c.name));
-    expect(ids.size).toBe(18);
-    expect(numbers.size).toBe(18);
-    expect(names.size).toBe(18);
+    expect(ids.size).toBe(30);
+    expect(numbers.size).toBe(30);
+    expect(names.size).toBe(30);
 
     for (const rarity of RARITY_ORDER) {
       expect(CARD_CATALOG.some((c) => c.baseRarity === rarity)).toBe(true);
@@ -142,6 +143,8 @@ describe("Series 1 collectible catalog", () => {
     expect(CARD_CATALOG.some((c) => c.character === "male")).toBe(true);
     expect(CARD_CATALOG.some((c) => c.character === "female")).toBe(true);
     expect(CARD_CATALOG.filter((c) => c.isCore)).toHaveLength(6);
+    expect(CARD_CATALOG.filter((c) => c.series === 1)).toHaveLength(18);
+    expect(CARD_CATALOG.filter((c) => c.series === 2)).toHaveLength(12);
   });
 
   it("supports catalog drops with useCatalog=true and populates Series 1 metadata", () => {
@@ -180,8 +183,10 @@ describe("Series 1 collectible catalog", () => {
     const stats = getCollectionStats([legacyCard, specialty, duplicate]);
     expect(stats.totalOwned).toBe(3);
     expect(stats.uniqueOwned).toBe(2);
-    expect(stats.catalogTotal).toBe(18);
-    expect(stats.completionPct).toBe(Math.round((2 / 18) * 100));
+    expect(stats.catalogTotal).toBe(30);
+    expect(stats.completionPct).toBe(Math.round((2 / 30) * 100));
+    expect(stats.bySeries[1]).toEqual({ unique: 2, total: 18 });
+    expect(stats.bySeries[2]).toEqual({ unique: 0, total: 12 });
     expect(stats.byRarity.Legendary).toBe(1);
     expect(stats.countsByCatalogId[CARD_CATALOG[12].catalogId]).toBe(2);
   });
@@ -190,6 +195,7 @@ describe("Series 1 collectible catalog", () => {
     const c1 = cardFromTemplate(CARD_CATALOG[0], { id: "a", rarity: "Common", earnedAt: T0 });
     const c2 = cardFromTemplate(CARD_CATALOG[16], { id: "b", rarity: "Legendary", earnedAt: T0 + 50 });
     const c3 = cardFromTemplate(CARD_CATALOG[9], { id: "c", rarity: "Rare", earnedAt: T0 + 100 });
+    const c4 = cardFromTemplate(CARD_CATALOG[20], { id: "d", rarity: "Rare", earnedAt: T0 + 150 }); // Series 2 Midnight Chef
 
     expect(filterCards([c1, c2, c3], { rarity: "Rare" }).map((c) => c.id)).toEqual(["c"]);
     expect(filterCards([c1, c2, c3], { tier: "good" }).map((c) => c.id)).toEqual(["b"]);
@@ -197,5 +203,7 @@ describe("Series 1 collectible catalog", () => {
     expect(filterCards([c1, c2, c3], { sort: "rarity" }).map((c) => c.id)).toEqual(["b", "c", "a"]);
     expect(filterCards([c1, c2, c3], { sort: "hp" }).map((c) => c.id)).toEqual(["b", "c", "a"]);
     expect(filterCards([c1, c2, c3], { sort: "series" }).map((c) => c.id)).toEqual(["a", "c", "b"]);
+    expect(filterCards([c1, c2, c3, c4], { series: 2 }).map((c) => c.id)).toEqual(["d"]);
+    expect(filterCards([c1, c2, c3, c4], { query: "chef" }).map((c) => c.id)).toEqual(["d"]);
   });
 });
