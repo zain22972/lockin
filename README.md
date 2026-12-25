@@ -33,8 +33,21 @@ coach text ──POST /roast-voice──> Bulbul bulbul:v4-flash ──> base64 
 | 30–69 | **Performative Bot** | **Performative Girlie** | Medium callout for fake-busy |
 | 0–29 | **Cooked Bot** | **Girlllll** | Strong roast |
 
-Controls: **language** (English / Hinglish / हिंदी, default Hinglish), roast slider 0–100 (controls roast heat), swear filter (default ON = zero swears; OFF allows mild Gen Z / Hinglish swears like *damn, hell, crap, bakwaas* — slurs, hate and strong profanity are always banned), character male/female.
-Language rules: **Hinglish** = Hindi + English mix in Roman script only; **हिंदी** = Devanagari script; **English** = English. The roast/cheer, all 3 steps and `first_step_done` follow the selected language. **Saaras transcript is preserved exactly as spoken** (never translated/rewritten); Bulbul speaks Hinglish/Hindi with `hi-IN` and English with `en-IN`.
+Controls live in the **🎛 Customize drawer**: character (male bot / female bot), language (Hyderabadi / Hinglish / हिंदी / English), **roast tier**, roast intensity slider 0–100, theme (Midnight / Neon / Sunset), bot look, check-in interval, voice preview and demo steppers.
+
+- **Voice + persona mapping:** male = `sharp_funny` (sharper, funnier), female = `supportive_tough_love` (supportive tough-love hype). The bot's gender picks a documented Bulbul speaker for the selected language:
+
+| Bot | Hyderabadi / Hinglish | हिंदी | English |
+|---|---|---|---|
+| Male (`sharp_funny`) | `sunny_enhi_customer` | `shubh_hi_customer` | `shubh_en_recovery` |
+| Female (`supportive_tough_love`) | `simran_enhi_customer` | `aparna_hi_customer` | `aparna_en_companion` |
+
+- **Roast tiers** (sent as optional `roast_tier` + `persona` on `/task`, `/voice-task`, `/roast-voice`; old requests still work):
+  - **Clean** (default) — zero swears.
+  - **Mild / Spicy** — mild Gen Z + Hyderabadi gaali.
+  - **Unfiltered** — mild profanity allowed.
+  - Slurs, hate and attacks on identity, body or mental health are always blocked, in every tier.
+- Language rules: **Hinglish** = Hindi + English mix in Roman script only; **हिंदी** = Devanagari script; **English** = English. The roast/cheer, all 3 steps and `first_step_done` follow the selected language. **Saaras transcript is preserved exactly as spoken** (never translated/rewritten); Bulbul speaks Hinglish/Hindi with `hi-IN` and English with `en-IN`.
 Everyday task agent classifies the task (draft/quiz/flashcards/list/summary/schedule) into a concrete `first_step_done` in the selected language. No auto-send of anything — you approve external actions.
 
 ## Setup
@@ -80,9 +93,9 @@ curl -X POST http://127.0.0.1:8000/roast-voice -H "Content-Type: application/jso
 
 Mobile-first dark-neon Gen Z single page: **LOCK IN** header, hero mascot with speech-bubble roast/cheer, chat-style task composer + big mic button, tabs **🔒 Lock In · 🃏 Cards · 🔔 Roasts · 📊 Stats**.
 
-- Controls: **language toggle** (Hinglish default · हिंदी · English), character male/female toggle, roast slider 0–100 (`Soft · Gen Z · Savage`), swear filter (ON default = zero swears; OFF = mild Gen Z swears allowed, no slurs/hate), Done / Delayed / Streak steppers.
+- Controls live in the **Customize drawer** (header button): language (Hyderabadi default · Hinglish · हिंदी · English), character male/female, roast tier, roast slider 0–100, theme, per-bot wardrobe, check-in interval and voice preview.
 - Result: 3-step checklist, **FIRST STEP — DO THIS RIGHT NOW** box with task type, ▶ **Play roast voice** (Bulbul base64 WAV, locale follows language).
-- 25-min focus timer: start / pause / resume / reset → pausing triggers a performative warning → **DONE — CLAIM AURA** awards aura + streak and opens a session pack.
+- Focus timer: presets 5 / 15 / 25 / 45 / 60 min + custom 1–180 min, start / pause / resume / reset → pausing changes the mascot to a side-eye glitch → **DONE — CLAIM AURA** awards momentum + streak and opens a card pack.
 - Cards: original LOCKY mascot evolves by state (same character identity — only expression, outfit, background, aura change):
 
 | State | Look | Background | Aura | Card rarity |
@@ -127,8 +140,33 @@ copy .env.example .env     # VITE_API_URL=http://127.0.0.1:8000 (default already
 npm run dev                # http://localhost:5173  (or 127.0.0.1 — both CORS-allowed)
 npm run build              # tsc --noEmit && vite build
 npm run preview            # serve production build on :5173
-npm test                   # node --test tests/... (23 tests: 19 notifications + 4 language)
+npm test                   # node tests (notifications + language) + Vitest unit tests
+npm run lint               # ESLint (flat config, TS + react-hooks)
+npm run test:e2e           # Playwright E2E, backend mocked with page.route (starts Vite if needed)
+npm run screenshots        # regenerate docs/screenshots/part5-*.png from a running app
 ```
+
+### Part 5 — Polish (voice, reminders, timer, wardrobe, cards, momentum)
+
+All tunables live in `frontend/src/lib/config.ts`:
+
+| Area | Module | What it does |
+|---|---|---|
+| Storage | `lib/storage.ts` | One typed, versioned (`version`) localStorage layer with schema validation, safe fallbacks and migration of old keys (`lockin_progress_v1`, `lockin_reminders_v1`, `lockin_reminders_history_v1` → `lockin_v2_*`). Corrupt JSON never crashes the app. |
+| Timer | `lib/timer.ts`, `components/Timer.tsx` | Explicit `idle \| running \| paused \| completed` state derived from timestamps. Presets 5 / 15 / 25 / 45 / 60 min + custom 1–180 min. SVG progress ring, aura, particles. Mascot animation: idle breathing/blink, focus ring, paused glitch + side-eye. Animates transform/opacity only and respects `prefers-reduced-motion`. |
+| Momentum | `lib/momentum.ts` | 0–100 score, start 60. +10 timer done, +5 task checked, +10 Teach Back passed, +3 check-in answered; −2 pause beyond the second free pause, −8 abandon, −3 ignored check-in. Abandon/ignore are **pending penalties** with a 2-min grace: acting in time cancels them; `timer_started` cancels abandon, `checkin_answered` clears ignore. Tier hysteresis (good enter 72 / exit 64, bad enter 28 / exit 36) and a recovery bonus after a slump. Pending countdown + event log in Stats. |
+| Cards | `lib/cards.ts` | Central drop engine with rarity weights (Common / Rare / Epic / Legendary) and deterministic seeded RNG. Triggers: checklist complete, Teach Back pass, streak milestone (every 3), check-in answered, Boss Fight Revision complete. Idempotent event ids + an `awardedIds` set, so reloads never duplicate cards. |
+| Check-ins | `lib/checkins.ts`, `components/CheckinDialog.tsx`, `components/TeachBack.tsx`, `components/BossFight.tsx` | Foreground-only scheduler: interval check-in (1 / 3 / 5 / 10 / 15 min) "Have you started?", checklist nudge ("Aaj ka pehla step…"), Teach Back prompt after checklist completion, and a Boss Fight revision quiz. Hard-expiry timestamps survive reload. |
+| Notifications | `lib/notifications.ts` | Permission requested only on a click gesture; native Notification with in-app toast fallback when denied/unsupported. Clicking a notification focuses the tab and deep-links to the timer, checklist, check-in or Teach Back modal. Dedupe keys, cooldown, quiet hours, history cap and timer cleanup on unmount. |
+| Transcript | `lib/transcript.ts`, `components/TranscriptPanel.tsx` | Collapsible `<details>` transcript: timestamped user prompts, excuses caught, voice tasks, bot replies and system check-ins. Capped size. |
+| Wardrobe | `components/BotDrawer.tsx`, `lib/useDialogFocus.ts`, `components/Mascot.tsx` | Accessible customization drawer (`role="dialog"`, `aria-modal`, focus trap, Esc close, focus restored, backdrop click) holding character, language, roast tier, theme, timer preset and bot look. Glasses (none/round/shades), headphones, hoodie and aura colour are layered SVG stored **per bot** (male/female separately). Editable in Performative (`mid`) and Locked-In (`good`), locked with a reason in Cooked (`bad`). |
+
+**Known limitations**
+
+- Notifications, check-ins and auto reminders only run while the tab is open (no service worker / push server).
+- Teach Back and Boss Fight grading is a deterministic client-side heuristic (length + keyword overlap with the task/steps), not an LLM judge — it cannot verify semantic correctness.
+- Bulbul speakers are limited to the documented `*_customer` / `*_recovery` / `*_companion` voices mapped per language and gender; no free-form voice picker.
+- Pause/abandon penalties are resolved on the next tick or on app start; if the tab is closed past a pending grace period the penalty is applied when the app is reopened.
 
 ### Demo flow (backend + frontend)
 
@@ -152,6 +190,24 @@ npm test                   # node --test tests/... (23 tests: 19 notifications +
 | Mobile — Roast reminders (quiet hours + toast) | Mobile — Hinglish Cooked (real 105B) | Mobile — हिंदी Girl Boss (real 105B) |
 |---|---|---|
 | ![roast toast](docs/screenshots/mobile-roast-toast.png) | ![hinglish cooked](docs/screenshots/mobile-hinglish-cooked-real.png) | ![hindi girl boss](docs/screenshots/mobile-hindi-girlboss-real.png) |
+
+### Part 5 screenshots (390×844 mobile, 1440×900 desktop)
+
+| Mobile — Home (Performative) | Mobile — Customization drawer | Mobile — Timer running |
+|---|---|---|
+| ![part5 mobile home](docs/screenshots/part5-mobile-390-home.png) | ![part5 mobile drawer](docs/screenshots/part5-mobile-390-drawer.png) | ![part5 mobile timer](docs/screenshots/part5-mobile-390-timer-running.png) |
+
+| Mobile — Teach Back | Mobile — Session flow + transcript | Mobile — Stats momentum |
+|---|---|---|
+| ![part5 mobile teachback](docs/screenshots/part5-mobile-390-teachback.png) | ![part5 mobile session](docs/screenshots/part5-mobile-390-session-flow.png) | ![part5 mobile stats](docs/screenshots/part5-mobile-390-stats.png) |
+
+| Desktop — Home | Desktop — Drawer | Desktop — Session flow |
+|---|---|---|
+| ![part5 desktop home](docs/screenshots/part5-desktop-1440-home.png) | ![part5 desktop drawer](docs/screenshots/part5-desktop-1440-drawer.png) | ![part5 desktop session](docs/screenshots/part5-desktop-1440-session-flow.png) |
+
+| Desktop — Card drop | Desktop — Stats |
+|---|---|
+| ![part5 desktop card drop](docs/screenshots/part5-desktop-1440-card-drop.png) | ![part5 desktop stats](docs/screenshots/part5-desktop-1440-stats.png) |
 
 ## Deploy (live demo) — Render backend + Vercel frontend
 
@@ -215,9 +271,11 @@ See **[DEMO_SCRIPT.md](DEMO_SCRIPT.md)** — a 60-second recording script (voice
 ## Test
 
 ```bash
-python -m pytest backend/tests -v    # 25 tests, all mock mode — zero credits (language, filter, CORS, flows)
-cd frontend && npm run build         # TypeScript check + Vite production build
-cd frontend && npm test              # 23 tests (notifications 19 + language rules 4)
+python -m pytest -q                  # 34 tests, mock mode — zero credits (language, tiers, speaker map, filter, CORS, flows)
+cd frontend && npm run lint          # ESLint (flat config) — 0 errors / 0 warnings
+cd frontend && npm run build         # tsc --noEmit + Vite production build
+cd frontend && npm test              # node tests + Vitest unit tests (timer, momentum, cards, storage, check-ins, transcript)
+cd frontend && npm run test:e2e      # Playwright E2E, mocked API (main flow, check-ins, drawer a11y)
 ```
 
 ## Roadmap
@@ -228,6 +286,7 @@ cd frontend && npm test              # 23 tests (notifications 19 + language rul
 - **Part 3 (Dec 28)** ✅ Mascot LOCKY state evolution, collectible cards + pack opening + binder + share, screenshots, README
 - **Part 4 (Dec 29–30)** ✅ Zomato-style roast reminders (opt-in, toast, 3/hr cap, quiet hours), deploy prep (Render + Vercel), 60-sec demo script, leaderboard Building update
 - **Language fix (Dec 30)** ✅ English / Hinglish / हिंदी toggle (default Hinglish), localized roast/cheer/steps/first step, Bulbul `hi-IN`/`en-IN`, preserved Saaras transcript, swear filter ON zero vs OFF mild Gen Z, real-verified Hinglish Cooked + Hindi Girl Boss
+- **Part 5 — Polish (Dec 25)** ✅ Versioned storage + migration, timer state machine + animations, momentum engine 0–100, card drop engine, foreground check-ins / Teach Back / Boss Fight, accessible wardrobe drawer with per-bot layered SVG, collapsible transcript, ESLint + Vitest + Playwright E2E, screenshots at 390×844 and 1440×900
 - **Submit (Dec 30)** Final leaderboard submission: paste live link + demo video, add social posts, product feedback form
 
 ## Team
