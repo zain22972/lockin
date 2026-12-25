@@ -15,7 +15,7 @@ Name the task you've been delaying — by voice or text — → light Gen Z roas
 | **Saaras STT** | `saaras:v4` | `/speech-to-text` | ✅ **Live** — voice in, auto-detect Hinglish/Hindi/English | `backend/services/sarvam_stt.py` |
 | **Bulbul TTS** | `bulbul:v4-flash` | `/text-to-speech` | ✅ **Live** — coach voice out, base64 WAV (`hi-IN` for Hyderabadi/Hinglish/Hindi, `en-IN` for English) | `backend/services/sarvam_tts.py` |
 | **Sarvam Document AI** (Sarvam Vision) | `sarvam-vision-v1` | `/doc-ai/v1/job/parse`, `/status`, `/results` | 🧪 **Skeleton (mock-ready)** — study notes / PDF parse → Lock In task | `backend/services/sarvam_doc_ai.py`, `backend/routes/sarvam_labs.py` |
-| **Sarvam Voice Agents** (Samvaad) | `saaras:v4` + `sarvam-105b-conversations` + `bulbul:v4-flash` | `https://apps.sarvam.ai/api/*` + `sarvam-conv-ai-sdk` | 🧪 **Skeleton (mock-ready)** — accountability caller blueprint & headless session config | `backend/services/sarvam_agent.py`, `backend/routes/sarvam_labs.py` |
+| **Sarvam Voice Agents** (Samvaad) | `saaras:v4` + `sarvam-105b-conversations` + `bulbul:v4-flash` | `https://apps.sarvam.ai/api/*` + `sarvam-conv-ai-sdk` | 🧪 **Skeleton + Agentic Planner** — accountability caller blueprint + `POST /agent/plan` cooking/task action planner | `backend/services/sarvam_agent.py`, `backend/routes/sarvam_labs.py` |
 
 Verified live: Bulbul spoke *"No larping. Lock in. 25 minutes. Start now."* → Saaras transcribed it back word-perfect. Every adapter has mock fallback + 30s timeout and never raises.
 
@@ -93,7 +93,7 @@ curl -X POST http://127.0.0.1:8000/roast-voice -H "Content-Type: application/jso
 
 ## Frontend (React + Vite + TS)
 
-Mobile-first dark-neon Gen Z single page: **LOCK IN** header, hero mascot with speech-bubble roast/cheer, chat-style task composer + quick-start task chips + big mic button, tabs **🔒 Lock In · 🃏 Cards · 🧪 Labs · 🔔 Roasts · 📊 Stats**.
+Mobile-first dark-neon Gen Z single page: **LOCK IN** header, hero mascot with speech-bubble roast/cheer, chat-style task composer + quick-start task chips + big mic button, tabs **🔒 Lock In · 👥 Squad · 🃏 Cards · 🧪 Labs · 🔔 Roasts · 📊 Stats**.
 
 - Controls live in the **Customize drawer** (header button): language (Hyderabadi default · Hinglish · हिंदी · English), character male/female, roast tier, roast slider 0–100, theme, per-bot wardrobe, check-in interval and voice preview.
 - Result: 3-step checklist, **FIRST STEP — DO THIS RIGHT NOW** box with task type, ▶ **Play roast voice** (Bulbul base64 WAV, locale follows language).
@@ -276,11 +276,11 @@ See **[DEMO_SCRIPT.md](DEMO_SCRIPT.md)** — a 60-second recording script (voice
 ## Test
 
 ```bash
-python -m pytest -q                  # 34 tests, mock mode — zero credits (language, tiers, speaker map, filter, CORS, flows)
+python -m pytest -q                  # 42 tests, mock mode — zero credits (language, tiers, speaker map, filter, Co-op rooms, Agentic Planner, Document AI, Samvaad)
 cd frontend && npm run lint          # ESLint (flat config) — 0 errors / 0 warnings
 cd frontend && npm run build         # tsc --noEmit + Vite production build
 cd frontend && npm test              # node tests + Vitest unit tests (timer, momentum, cards, storage, check-ins, transcript)
-cd frontend && npm run test:e2e      # Playwright E2E, mocked API (main flow, check-ins, drawer a11y)
+cd frontend && npm run test:e2e      # Playwright E2E, mocked API (13 specs: main flow, 30-card binder, checklist, agentic cooking plan, Co-op squad, labs, check-ins, drawer a11y)
 ```
 
 ## Roadmap
@@ -297,3 +297,9 @@ cd frontend && npm run test:e2e      # Playwright E2E, mocked API (main flow, ch
 ## Team
 
 Solo — Zain ([@zain22972](https://github.com/zain22972))
+Everyday task agent classifies the task (cooking/draft/quiz/flashcards/list/summary/schedule) into a concrete `first_step_done` in the selected language, and `POST /agent/plan` builds structured plans (including cooking plans with ingredients/prep, timed steps, and recommended timer duration) ready to load and auto-start with one click. No auto-send of anything — you approve external actions.
+- **Always-Visible Pre-Flight Lock In Checklist** (`components/LockInChecklist.tsx`): immediately visible on the Lock In tab with progress tracking, checkable rituals, and a custom step adder; active AI/Agentic plans also include a checkable Ingredients/Prep list and custom step adder.
+- **Agentic Co-Pilot & Cooking Plan Builder** (`components/AgenticPlanner.tsx`, `POST /agent/plan`): speak or type any goal — including cooking plans (*"35 min Hyderabadi chicken biryani"*, *"high-protein pasta"*), study sprints, coding, or workouts — to generate an ingredients/prep checklist, 3 timed steps, agent tool actions, and a **Load Plan & Start Timer Now** button that loads everything and starts the Focus Timer immediately.
+- **Multi-Person Co-op Lock In Squad Rooms** (`components/CoopRoomPanel.tsx`, `backend/routes/coop.py`): create or join a live squad room via code or shareable `?room=LOCK-XXXX` invite link so friends can lock in together, sync task/checklist/timer status in real time, send quick or custom nudges, add a demo buddy for solo testing, and earn Series 2 Squad card drops.
+- **30-Card Series 1 & Series 2 Binder + Available Cards Browser** (`lib/cards.ts`, `components/CardBinder.tsx`, `components/CardView.tsx`): 30 visually distinct collectible cards (Series 1 `#01`–`#18` + Series 2 `#19`–`#30` Squad, Kitchen & Hustle including *Midnight Chef*, *Biryani After Shipping*, *Co-Op Wingman*, *Agentic Architect*, *Squad Sovereign*, *Sarvam Grandmaster*), each with custom mascot wardrobe/emblem art, My Binder vs **Available (30)** browser, Series 1/2 filters, instant search, free **Claim Starter Pack** drop, clickable locked-card unlock previews, holographic foil sheen, and 3D inspect tilt.
+- Progress (aura, streak, sessions, cards) persists in `localStorage`. URL demo params: `?demo=cooked`, `?demo=performative`, `?demo=locked`, `?character=female`, `?language=hyderabadi|hinglish|hindi|english`, `?seed=1`, `?tab=squad`, `?tab=cards`, `?tab=labs`, `?tab=roasts`, or `?room=LOCK-XXXX`.
