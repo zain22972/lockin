@@ -165,7 +165,7 @@ function sanitizeCard(raw: unknown): Card | null {
   if (typeof hp !== "number" || !Number.isFinite(hp)) return null;
   if (typeof type !== "string" || !Array.isArray(moves) || !moves.every((m) => typeof m === "string")) return null;
   if (typeof earnedAt !== "number" || !Number.isFinite(earnedAt)) return null;
-  return {
+  const card: Card = {
     id,
     name,
     character,
@@ -176,6 +176,14 @@ function sanitizeCard(raw: unknown): Card | null {
     moves: moves.slice(0, 8),
     earnedAt,
   };
+  if (typeof raw.catalogId === "string" && raw.catalogId) card.catalogId = raw.catalogId;
+  if (typeof raw.seriesNumber === "number" && Number.isInteger(raw.seriesNumber) && raw.seriesNumber > 0) {
+    card.seriesNumber = raw.seriesNumber;
+  }
+  if (typeof raw.tagline === "string" && raw.tagline) card.tagline = raw.tagline.slice(0, 180);
+  if (typeof raw.unlockHint === "string" && raw.unlockHint) card.unlockHint = raw.unlockHint.slice(0, 140);
+  if (typeof raw.eventType === "string" && raw.eventType) card.eventType = raw.eventType.slice(0, 64);
+  return card;
 }
 
 export function emptyProgress(): Progress {

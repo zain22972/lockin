@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { CARD_RULES, RARITY_HP, RARITY_ORDER, STREAK_MILESTONE_EVERY, type CardDropEventType } from "../../src/lib/config";
-import { awardCard, evaluateCardDrop, pickRarity, type CardDropEvent } from "../../src/lib/cards";
+import {
+  CARD_CATALOG,
+  CATALOG_SIZE,
+  awardCard,
+  cardFromTemplate,
+  evaluateCardDrop,
+  filterCards,
+  findCatalogTemplate,
+  getCollectionStats,
+  pickRarity,
+  type CardDropEvent,
+} from "../../src/lib/cards";
 
 const T0 = 1_700_000_000_000;
 
@@ -110,5 +121,81 @@ describe("central card-drop engine", () => {
     expect(CARD_RULES.streak_milestone.Common).toBe(0);
     expect(CARD_RULES.teach_back_pass.Legendary).toBeGreaterThan(CARD_RULES.checkin_answered.Legendary);
     expect(STREAK_MILESTONE_EVERY).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("Series 1 collectible catalog", () => {
+  it("defines 18 unique cards spanning all rarities, tiers, and characters", () => {
+    expect(CATALOG_SIZE).toBe(18);
+    expect(CARD_CATALOG).toHaveLength(18);
+
+    const ids = new Set(CARD_CATALOG.map((c) => c.catalogId));
+    const numbers = new Set(CARD_CATALOG.map((c) => c.seriesNumber));
+    const names = new Set(CARD_CATALOG.map((c) => c.name));
+    expect(ids.size).toBe(18);
+    expect(numbers.size).toBe(18);
+    expect(names.size).toBe(18);
+
+    for (const rarity of RARITY_ORDER) {
+      expect(CARD_CATALOG.some((c) => c.baseRarity === rarity)).toBe(true);
+    }
+    expect(CARD_CATALOG.some((c) => c.character === "male")).toBe(true);
+    expect(CARD_CATALOG.some((c) => c.character === "female")).toBe(true);
+    expect(CARD_CATALOG.filter((c) => c.isCore)).toHaveLength(6);
+  });
+
+  it("supports catalog drops with useCatalog=true and populates Series 1 metadata", () => {
+    const res = awardCard(
+      ev("teach_back_pass", "tb:1", { tier: "good", character: "male", useCatalog: true }),
+      [],
+      () => 0.72,
+    );
+    expect(res.award).not.toBeNull();
+    const card = res.award!.card;
+    expect(card.catalogId).toBeTruthy();
+    expect(card.seriesNumber).toBeGreaterThanOrEqual(1);
+    expect(card.seriesNumber).toBeLessThanOrEqual(CATALOG_SIZE);
+    expect(card.tagline).toBeTruthy();
+    expect(card.moves).toHaveLength(3);
+    expect(card.eventType).toBe("teach_back_pass");
+  });
+
+  it("computes unique collection stats and resolves legacy cards without catalogId", () => {
+    const legacyCard = {
+      id: "legacy:1",
+      name: "Girl Boss",
+      character: "female" as const,
+      tier: "good" as const,
+      rarity: "Legendary" as const,
+      hp: 100,
+      type: "Focus",
+      moves: ["Deep Focus", "Aura Farm", "Lock In"],
+      earnedAt: T0,
+    };
+    const specialty = cardFromTemplate(CARD_CATALOG[12], { id: "drop:13", earnedAt: T0 + 10 });
+    const duplicate = cardFromTemplate(CARD_CATALOG[12], { id: "drop:13b", earnedAt: T0 + 20 });
+
+    expect(findCatalogTemplate(legacyCard)?.catalogId).toBe("core-girl-boss");
+
+    const stats = getCollectionStats([legacyCard, specialty, duplicate]);
+    expect(stats.totalOwned).toBe(3);
+    expect(stats.uniqueOwned).toBe(2);
+    expect(stats.catalogTotal).toBe(18);
+    expect(stats.completionPct).toBe(Math.round((2 / 18) * 100));
+    expect(stats.byRarity.Legendary).toBe(1);
+    expect(stats.countsByCatalogId[CARD_CATALOG[12].catalogId]).toBe(2);
+  });
+
+  it("filters by rarity/tier and sorts by newest, rarity, hp, or series", () => {
+    const c1 = cardFromTemplate(CARD_CATALOG[0], { id: "a", rarity: "Common", earnedAt: T0 });
+    const c2 = cardFromTemplate(CARD_CATALOG[16], { id: "b", rarity: "Legendary", earnedAt: T0 + 50 });
+    const c3 = cardFromTemplate(CARD_CATALOG[9], { id: "c", rarity: "Rare", earnedAt: T0 + 100 });
+
+    expect(filterCards([c1, c2, c3], { rarity: "Rare" }).map((c) => c.id)).toEqual(["c"]);
+    expect(filterCards([c1, c2, c3], { tier: "good" }).map((c) => c.id)).toEqual(["b"]);
+    expect(filterCards([c1, c2, c3], { sort: "newest" }).map((c) => c.id)).toEqual(["c", "b", "a"]);
+    expect(filterCards([c1, c2, c3], { sort: "rarity" }).map((c) => c.id)).toEqual(["b", "c", "a"]);
+    expect(filterCards([c1, c2, c3], { sort: "hp" }).map((c) => c.id)).toEqual(["b", "c", "a"]);
+    expect(filterCards([c1, c2, c3], { sort: "series" }).map((c) => c.id)).toEqual(["a", "c", "b"]);
   });
 });

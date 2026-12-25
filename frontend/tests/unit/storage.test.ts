@@ -84,6 +84,23 @@ describe("storage envelope + versioning", () => {
     expect(loadProgress(s)).toEqual({ aura: 50, streak: 2, sessions: 3, cards: [sampleCard], lastSessionDate: "2026-12-25" });
   });
 
+  it("preserves optional Series 1 card metadata fields without altering legacy cards", () => {
+    const s = new MemoryStorage();
+    const enriched: Card = {
+      ...sampleCard,
+      id: "drop:spec:1",
+      catalogId: "spec-feynman-sensei",
+      seriesNumber: 13,
+      tagline: "Explained the concept from scratch.",
+      unlockHint: "Pass a Teach Back verification modal",
+      eventType: "teach_back_pass",
+    };
+    saveProgress({ aura: 10, streak: 1, sessions: 1, cards: [sampleCard, enriched], lastSessionDate: "2026-12-25" }, s);
+    const loaded = loadProgress(s);
+    expect(loaded.cards[0]).toEqual(sampleCard);
+    expect(loaded.cards[1]).toEqual(enriched);
+  });
+
   it("falls back to defaults for wrong versions, corrupt JSON and unknown shapes", () => {
     const s = new MemoryStorage();
     s.setItem(STORAGE_KEYS.progress, JSON.stringify({ version: 1, data: { aura: 999 } }));

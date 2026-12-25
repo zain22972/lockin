@@ -41,6 +41,101 @@ export interface RoastVoiceResponse {
   speaker?: string;
 }
 
+export type DocAiOutputFormat = "md" | "html" | "json";
+export type DocAiContentType = "printed" | "handwritten" | "mixed";
+
+export interface DocAiParseResponse {
+  job_id: string;
+  run_id?: string | null;
+  status: string;
+  filename: string;
+  language: string;
+  output_format: DocAiOutputFormat;
+  content_type: DocAiContentType;
+  model: string;
+  endpoint: string;
+  source: string;
+  skeleton: boolean;
+}
+
+export interface DocAiStatusResponse {
+  job_id: string;
+  status: string;
+  pipeline: string;
+  model: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  usage: Record<string, unknown>;
+  documents: Array<Record<string, unknown>>;
+  source: string;
+  skeleton: boolean;
+}
+
+export interface DocAiBlock {
+  block_id?: string;
+  label?: string;
+  text: string;
+  reading_order?: number;
+}
+
+export interface DocAiResultsResponse {
+  job_id: string;
+  status: string;
+  type: string;
+  output_format: DocAiOutputFormat;
+  model: string;
+  filename: string;
+  markdown: string;
+  blocks: DocAiBlock[];
+  suggested_task: string;
+  source: string;
+  skeleton: boolean;
+}
+
+export interface AgentStatusResponse {
+  platform: string;
+  configured: boolean;
+  mode: string;
+  missing_env: string[];
+  auth_header: string;
+  python_sdk: string;
+  web_sdk: string;
+  embed_widget: string;
+  models: Record<string, string>;
+  service_urls: Record<string, string>;
+  skeleton: boolean;
+}
+
+export interface AgentBlueprintResponse {
+  agent_name: string;
+  platform: string;
+  persona: string;
+  character: Character;
+  language: Language;
+  language_code: string;
+  initial_language_name: string;
+  roast_tier: RoastTier;
+  speaker: string;
+  greeting: string;
+  system_prompt: string;
+  tools: Array<{ name: string; description: string; parameters: Record<string, string> }>;
+  models: Record<string, string>;
+  python_sdk_snippet: string;
+  skeleton: boolean;
+}
+
+export interface AgentSessionResponse {
+  session_id: string;
+  status: string;
+  configured: boolean;
+  missing_env: string[];
+  sdk_package: string;
+  interaction_config: Record<string, unknown>;
+  preview_transcript: Array<{ role: string; text: string }>;
+  source: string;
+  skeleton: boolean;
+}
+
 export interface Card {
   id: string;
   name: string;
@@ -51,6 +146,12 @@ export interface Card {
   type: string;
   moves: string[];
   earnedAt: number;
+  /** Optional Series 1 catalog metadata (backward-compatible with stored v2 cards). */
+  catalogId?: string;
+  seriesNumber?: number;
+  tagline?: string;
+  unlockHint?: string;
+  eventType?: string;
 }
 
 export interface Progress {

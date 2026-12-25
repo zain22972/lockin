@@ -1,5 +1,5 @@
 /**
- * One central card-drop rules engine.
+ * Central card-drop rules engine & Series 1 Collectible Catalog (18 unique cards).
  *
  * Every drop event is keyed by a unique event id; awards are idempotent so reloading
  * or re-processing the same event can never duplicate a card in the binder.
@@ -14,6 +14,8 @@ export interface CardDropEvent {
   at: number;
   tier: Tier;
   character: Character;
+  /** When true, drops pull from the full 18-card Series 1 catalog using event & rarity affinity. */
+  useCatalog?: boolean;
 }
 
 export interface CardAward {
@@ -24,6 +26,39 @@ export interface CardAward {
 export interface AwardResult {
   award: CardAward | null;
   awardedIds: string[];
+}
+
+export interface CardTemplate {
+  catalogId: string;
+  seriesNumber: number;
+  name: string;
+  character: Character;
+  tier: Tier;
+  baseRarity: Rarity;
+  type: string;
+  moves: readonly [string, string, string];
+  tagline: string;
+  unlockHint: string;
+  /** Drop triggers that have higher affinity for pulling this card. */
+  preferredEvents: readonly CardDropEventType[];
+  isCore?: boolean;
+}
+
+export type CardSortMode = "newest" | "rarity" | "hp" | "series";
+
+export interface CardFilterOptions {
+  rarity?: Rarity | "all";
+  tier?: Tier | "all";
+  sort?: CardSortMode;
+}
+
+export interface CollectionStats {
+  totalOwned: number;
+  uniqueOwned: number;
+  catalogTotal: number;
+  completionPct: number;
+  byRarity: Record<Rarity, number>;
+  countsByCatalogId: Record<string, number>;
 }
 
 const NAME: Record<Character, Record<Tier, string>> = {
@@ -39,6 +74,318 @@ const MOVES: Record<Tier, string[]> = {
   good: ["Deep Focus", "Aura Farm", "Lock In"],
 };
 
+const CORE_TAGLINES: Record<Character, Record<Tier, string>> = {
+  male: {
+    bad: "Three hours of 'about to start' and zero lines written.",
+    mid: "Color-coded the desk, opened 14 tabs, still dodging step one.",
+    good: "Phone out of reach. Deep work engaged. Pure execution.",
+  },
+  female: {
+    bad: "Bestie the reels can wait — your deadline literally cannot.",
+    mid: "Iced coffee acquired, playlist curated, now actually open the doc.",
+    good: "Zero excuses, spotless checklist, unmatched main-character aura.",
+  },
+};
+
+/**
+ * Series 1 — 18 Collectible Cards (6 core evolution cards + 12 specialty archetype cards).
+ */
+export const CARD_CATALOG: readonly CardTemplate[] = [
+  /* ----- Core Evolution Set (#01 - #06) ----- */
+  {
+    catalogId: "core-cooked-bot",
+    seriesNumber: 1,
+    name: "Cooked Bot",
+    character: "male",
+    tier: "bad",
+    baseRarity: "Common",
+    type: "Chaos",
+    moves: ["Larp Callout", "Doomscroll Detector", "Reality Check"],
+    tagline: CORE_TAGLINES.male.bad,
+    unlockHint: "Drop while in Cooked state (momentum < 28)",
+    preferredEvents: ["checkin_answered", "checklist_complete"],
+    isCore: true,
+  },
+  {
+    catalogId: "core-girlllll",
+    seriesNumber: 2,
+    name: "Girlllll",
+    character: "female",
+    tier: "bad",
+    baseRarity: "Common",
+    type: "Chaos",
+    moves: ["Larp Callout", "Doomscroll Detector", "Reality Check"],
+    tagline: CORE_TAGLINES.female.bad,
+    unlockHint: "Drop with Female bot in Cooked state",
+    preferredEvents: ["checkin_answered", "checklist_complete"],
+    isCore: true,
+  },
+  {
+    catalogId: "core-performative-bot",
+    seriesNumber: 3,
+    name: "Performative Bot",
+    character: "male",
+    tier: "mid",
+    baseRarity: "Rare",
+    type: "Showbiz",
+    moves: ["Fake Busy", "Aesthetic Plan", "Coffee Boost"],
+    tagline: CORE_TAGLINES.male.mid,
+    unlockHint: "Complete a session or checklist in Performative state",
+    preferredEvents: ["checklist_complete", "checkin_answered"],
+    isCore: true,
+  },
+  {
+    catalogId: "core-performative-girlie",
+    seriesNumber: 4,
+    name: "Performative Girlie",
+    character: "female",
+    tier: "mid",
+    baseRarity: "Rare",
+    type: "Showbiz",
+    moves: ["Fake Busy", "Aesthetic Plan", "Coffee Boost"],
+    tagline: CORE_TAGLINES.female.mid,
+    unlockHint: "Complete a session with Female bot in Performative state",
+    preferredEvents: ["checklist_complete", "checkin_answered"],
+    isCore: true,
+  },
+  {
+    catalogId: "core-locked-in-bot",
+    seriesNumber: 5,
+    name: "Locked In Bot",
+    character: "male",
+    tier: "good",
+    baseRarity: "Epic",
+    type: "Focus",
+    moves: ["Deep Focus", "Aura Farm", "Lock In"],
+    tagline: CORE_TAGLINES.male.good,
+    unlockHint: "Reach Locked In state (momentum >= 72) and finish a drop",
+    preferredEvents: ["checklist_complete", "streak_milestone"],
+    isCore: true,
+  },
+  {
+    catalogId: "core-girl-boss",
+    seriesNumber: 6,
+    name: "Girl Boss",
+    character: "female",
+    tier: "good",
+    baseRarity: "Legendary",
+    type: "Focus",
+    moves: ["Deep Focus", "Aura Farm", "Lock In"],
+    tagline: CORE_TAGLINES.female.good,
+    unlockHint: "Hit Locked In state with Female bot on a hot streak",
+    preferredEvents: ["streak_milestone", "checklist_complete"],
+    isCore: true,
+  },
+
+  /* ----- Specialty Chaos Cards (#07 - #09) ----- */
+  {
+    catalogId: "spec-doomscroll-gremlin",
+    seriesNumber: 7,
+    name: "Doomscroll Gremlin",
+    character: "male",
+    tier: "bad",
+    baseRarity: "Common",
+    type: "Chaos",
+    moves: ["Infinite Feed", "Tab Hoarder", "Battery 4%"],
+    tagline: "Said 'just one more reel' three hours ago. Still horizontal.",
+    unlockHint: "Survive a check-in or finish a task from a slump",
+    preferredEvents: ["checkin_answered", "checklist_complete"],
+  },
+  {
+    catalogId: "spec-kal-se-pakka",
+    seriesNumber: 8,
+    name: "Kal Se Pakka",
+    character: "female",
+    tier: "bad",
+    baseRarity: "Common",
+    type: "Chaos",
+    moves: ["Snooze Loop", "Delulu Draft", "Midnight Regret"],
+    tagline: "Tomorrow's timetable is already packed with pure vibes.",
+    unlockHint: "Catch an excuse and finish your first step anyway",
+    preferredEvents: ["checkin_answered", "checklist_complete"],
+  },
+  {
+    catalogId: "spec-2am-sprinter",
+    seriesNumber: 9,
+    name: "2AM Panic Sprinter",
+    character: "male",
+    tier: "bad",
+    baseRarity: "Rare",
+    type: "Chaos",
+    moves: ["Caffeine Surge", "Ctrl+S Spam", "Deadline Clutch"],
+    tagline: "Submission closes in 47 minutes. Suddenly a 10x engineer.",
+    unlockHint: "Finish a late focus timer or recover from a slump",
+    preferredEvents: ["checklist_complete", "boss_fight_revision_complete"],
+  },
+
+  /* ----- Specialty Showbiz Cards (#10 - #12) ----- */
+  {
+    catalogId: "spec-notion-queen",
+    seriesNumber: 10,
+    name: "Aesthetic Notion Queen",
+    character: "female",
+    tier: "mid",
+    baseRarity: "Rare",
+    type: "Showbiz",
+    moves: ["Color Code", "Matcha Refill", "Template Rebuild"],
+    tagline: "Built a museum-grade dashboard. Read zero syllabus pages.",
+    unlockHint: "Complete a checklist while in Performative state",
+    preferredEvents: ["checklist_complete", "checkin_answered"],
+  },
+  {
+    catalogId: "spec-lofi-pretender",
+    seriesNumber: 11,
+    name: "Lo-Fi Pretender",
+    character: "male",
+    tier: "mid",
+    baseRarity: "Rare",
+    type: "Showbiz",
+    moves: ["Playlist Curate", "Desk Tour", "Fake Pomodoro"],
+    tagline: "10-hour anime study beats blasting; still sorting desktop icons.",
+    unlockHint: "Clear a checklist or check-in during Performative state",
+    preferredEvents: ["checkin_answered", "checklist_complete"],
+  },
+  {
+    catalogId: "spec-checkin-survivor",
+    seriesNumber: 12,
+    name: "Check-In Survivor",
+    character: "female",
+    tier: "mid",
+    baseRarity: "Rare",
+    type: "Showbiz",
+    moves: ["Quick Pivot", "Grace Saver", "Honest Nod"],
+    tagline: "Answered 'Have you started?' before the 2-minute grace ran out.",
+    unlockHint: "Answer a foreground check-in before grace expires",
+    preferredEvents: ["checkin_answered"],
+  },
+
+  /* ----- Specialty Scholar & Boss Cards (#13 - #16) ----- */
+  {
+    catalogId: "spec-feynman-sensei",
+    seriesNumber: 13,
+    name: "Feynman Sensei",
+    character: "male",
+    tier: "good",
+    baseRarity: "Epic",
+    type: "Scholar",
+    moves: ["Teach Back", "First Principles", "Zero Fluff"],
+    tagline: "Explained the concept from scratch without peeking at notes once.",
+    unlockHint: "Pass a Teach Back verification modal",
+    preferredEvents: ["teach_back_pass"],
+  },
+  {
+    catalogId: "spec-syllabus-slayer",
+    seriesNumber: 14,
+    name: "Syllabus Slayer",
+    character: "female",
+    tier: "good",
+    baseRarity: "Epic",
+    type: "Scholar",
+    moves: ["Chapter Sweep", "Recall Beam", "Active Notes"],
+    tagline: "Turned a terrifying 40-page PDF into three crisp wins.",
+    unlockHint: "Pass a Teach Back or clear a full study checklist",
+    preferredEvents: ["teach_back_pass", "checklist_complete"],
+  },
+  {
+    catalogId: "spec-boss-fight-victor",
+    seriesNumber: 15,
+    name: "Boss Fight Victor",
+    character: "male",
+    tier: "good",
+    baseRarity: "Epic",
+    type: "Boss",
+    moves: ["Critical Recall", "Exam Shield", "Final Polish"],
+    tagline: "Walked into Boss Fight Revision and cleared it on round one.",
+    unlockHint: "Clear a Boss Fight Revision challenge",
+    preferredEvents: ["boss_fight_revision_complete"],
+  },
+  {
+    catalogId: "spec-streak-architect",
+    seriesNumber: 16,
+    name: "Streak Architect",
+    character: "female",
+    tier: "good",
+    baseRarity: "Epic",
+    type: "Streak",
+    moves: ["Momentum Stack", "Habit Lock", "Compound Aura"],
+    tagline: "Three sessions deep without breaking the chain once.",
+    unlockHint: "Hit a 3-session streak milestone",
+    preferredEvents: ["streak_milestone", "boss_fight_revision_complete"],
+  },
+
+  /* ----- Mythic / Legendary Pinnacle Cards (#17 - #18) ----- */
+  {
+    catalogId: "spec-monk-sovereign",
+    seriesNumber: 17,
+    name: "Monk Mode Sovereign",
+    character: "male",
+    tier: "good",
+    baseRarity: "Legendary",
+    type: "Focus",
+    moves: ["Deep Work Aura", "Zero Distraction", "God-Tier Ship"],
+    tagline: "Phone in another room. 60 minutes untouched. Shipped ahead of time.",
+    unlockHint: "Pull a Legendary on a streak milestone or Boss Fight",
+    preferredEvents: ["streak_milestone", "boss_fight_revision_complete", "teach_back_pass"],
+  },
+  {
+    catalogId: "spec-main-character",
+    seriesNumber: 18,
+    name: "Main Character Arc",
+    character: "female",
+    tier: "good",
+    baseRarity: "Legendary",
+    type: "Focus",
+    moves: ["Crown Protocol", "100 Momentum", "Pure Hype"],
+    tagline: "The roast bot ran out of insults and became your full-time hype squad.",
+    unlockHint: "Pull a Legendary while Locked In with a streak active",
+    preferredEvents: ["streak_milestone", "teach_back_pass", "boss_fight_revision_complete"],
+  },
+];
+
+export const CATALOG_SIZE = CARD_CATALOG.length;
+
+const RARITY_RANK: Record<Rarity, number> = {
+  Common: 0,
+  Rare: 1,
+  Epic: 2,
+  Legendary: 3,
+};
+
+/** Resolve a CardTemplate by catalogId or fallback to name+character match for legacy cards. */
+export function findCatalogTemplate(card: Pick<Card, "catalogId" | "name" | "character" | "tier">): CardTemplate | undefined {
+  if (card.catalogId) {
+    const exact = CARD_CATALOG.find((t) => t.catalogId === card.catalogId);
+    if (exact) return exact;
+  }
+  const byName = CARD_CATALOG.find((t) => t.name === card.name && t.character === card.character);
+  if (byName) return byName;
+  return CARD_CATALOG.find((t) => t.isCore && t.character === card.character && t.tier === card.tier);
+}
+
+/** Build a Card object directly from a Series 1 template (useful for seeding/previews). */
+export function cardFromTemplate(
+  template: CardTemplate,
+  opts: { id?: string; rarity?: Rarity; earnedAt?: number; eventType?: CardDropEventType } = {},
+): Card {
+  const rarity = opts.rarity ?? template.baseRarity;
+  return {
+    id: opts.id ?? `seed:${template.catalogId}`,
+    catalogId: template.catalogId,
+    seriesNumber: template.seriesNumber,
+    name: template.name,
+    character: template.character,
+    tier: template.tier,
+    rarity,
+    hp: RARITY_HP[rarity],
+    type: template.type,
+    moves: [...template.moves],
+    tagline: template.tagline,
+    unlockHint: template.unlockHint,
+    eventType: opts.eventType,
+    earnedAt: opts.earnedAt ?? Date.now(),
+  };
+}
+
 /** Weighted pick over rarity order. `rng` must return [0, 1). */
 export function pickRarity(weights: Record<Rarity, number>, rng: () => number): Rarity {
   const total = RARITY_ORDER.reduce((sum, r) => sum + Math.max(0, weights[r] ?? 0), 0);
@@ -51,15 +398,61 @@ export function pickRarity(weights: Record<Rarity, number>, rng: () => number): 
   return RARITY_ORDER[RARITY_ORDER.length - 1];
 }
 
+/**
+ * Pick a Series 1 catalog template tailored to the event type, rarity, tier, and character,
+ * with a gentle bias toward unowned cards so collectors make steady progress toward 18/18.
+ */
+export function pickCatalogTemplate(
+  event: CardDropEvent,
+  rarity: Rarity,
+  rng: () => number,
+  ownedCatalogIds: ReadonlySet<string> = new Set(),
+): CardTemplate {
+  const scored = CARD_CATALOG.map((tpl) => {
+    let weight = 1;
+    if (tpl.preferredEvents.includes(event.type)) weight += 5;
+    if (tpl.character === event.character) weight += 3;
+    if (tpl.tier === event.tier) weight += 3;
+    if (tpl.baseRarity === rarity) weight += 4;
+    if (!tpl.isCore && event.type !== "checklist_complete") weight += 2;
+    if (!ownedCatalogIds.has(tpl.catalogId)) weight *= 1.8;
+    return { tpl, weight };
+  });
+
+  const total = scored.reduce((sum, item) => sum + item.weight, 0);
+  let roll = Math.min(0.999999, Math.max(0, rng())) * total;
+  for (const item of scored) {
+    roll -= item.weight;
+    if (roll < 0) return item.tpl;
+  }
+  return scored[scored.length - 1].tpl;
+}
+
 export function evaluateCardDrop(
   event: CardDropEvent,
   awardedIds: readonly string[],
   rng: () => number = Math.random,
+  ownedCatalogIds: ReadonlySet<string> = new Set(),
 ): CardAward | null {
   if (!event.id || awardedIds.includes(event.id)) return null;
   const weights = CARD_RULES[event.type];
   if (!weights) return null;
   const rarity = pickRarity(weights, rng);
+
+  if (event.useCatalog) {
+    const tpl = pickCatalogTemplate(event, rarity, rng, ownedCatalogIds);
+    return {
+      eventId: event.id,
+      card: cardFromTemplate(tpl, {
+        id: `drop:${event.id}`,
+        rarity,
+        earnedAt: event.at,
+        eventType: event.type,
+      }),
+    };
+  }
+
+  const coreTpl = CARD_CATALOG.find((t) => t.isCore && t.character === event.character && t.tier === event.tier);
   const card: Card = {
     id: `drop:${event.id}`,
     name: NAME[event.character][event.tier],
@@ -70,6 +463,15 @@ export function evaluateCardDrop(
     type: TYPE[event.tier],
     moves: [...MOVES[event.tier]],
     earnedAt: event.at,
+    ...(coreTpl
+      ? {
+          catalogId: coreTpl.catalogId,
+          seriesNumber: coreTpl.seriesNumber,
+          tagline: coreTpl.tagline,
+          unlockHint: coreTpl.unlockHint,
+          eventType: event.type,
+        }
+      : {}),
   };
   return { eventId: event.id, card };
 }
@@ -79,8 +481,68 @@ export function awardCard(
   event: CardDropEvent,
   awardedIds: readonly string[],
   rng: () => number = Math.random,
+  ownedCatalogIds: ReadonlySet<string> = new Set(),
 ): AwardResult {
-  const award = evaluateCardDrop(event, awardedIds, rng);
+  const award = evaluateCardDrop(event, awardedIds, rng, ownedCatalogIds);
   if (!award) return { award: null, awardedIds: [...awardedIds] };
   return { award, awardedIds: [...awardedIds, event.id] };
+}
+
+/** Compute collection progress and per-rarity counts across the user's binder. */
+export function getCollectionStats(cards: readonly Card[]): CollectionStats {
+  const byRarity: Record<Rarity, number> = { Common: 0, Rare: 0, Epic: 0, Legendary: 0 };
+  const countsByCatalogId: Record<string, number> = {};
+
+  for (const card of cards) {
+    byRarity[card.rarity] = (byRarity[card.rarity] ?? 0) + 1;
+    const tpl = findCatalogTemplate(card);
+    if (tpl) {
+      countsByCatalogId[tpl.catalogId] = (countsByCatalogId[tpl.catalogId] ?? 0) + 1;
+    }
+  }
+
+  const uniqueOwned = Object.keys(countsByCatalogId).length;
+  const completionPct = CATALOG_SIZE > 0 ? Math.round((uniqueOwned / CATALOG_SIZE) * 100) : 0;
+
+  return {
+    totalOwned: cards.length,
+    uniqueOwned,
+    catalogTotal: CATALOG_SIZE,
+    completionPct,
+    byRarity,
+    countsByCatalogId,
+  };
+}
+
+/** Filter and sort collected binder cards without mutating the input array. */
+export function filterCards(cards: readonly Card[], options: CardFilterOptions = {}): Card[] {
+  const rarity = options.rarity ?? "all";
+  const tier = options.tier ?? "all";
+  const sort = options.sort ?? "newest";
+
+  const filtered = cards.filter((c) => {
+    if (rarity !== "all" && c.rarity !== rarity) return false;
+    if (tier !== "all" && c.tier !== tier) return false;
+    return true;
+  });
+
+  return [...filtered].sort((a, b) => {
+    if (sort === "rarity") {
+      const diff = RARITY_RANK[b.rarity] - RARITY_RANK[a.rarity];
+      if (diff !== 0) return diff;
+      return b.hp - a.hp;
+    }
+    if (sort === "hp") {
+      const diff = b.hp - a.hp;
+      if (diff !== 0) return diff;
+      return RARITY_RANK[b.rarity] - RARITY_RANK[a.rarity];
+    }
+    if (sort === "series") {
+      const sa = a.seriesNumber ?? findCatalogTemplate(a)?.seriesNumber ?? 99;
+      const sb = b.seriesNumber ?? findCatalogTemplate(b)?.seriesNumber ?? 99;
+      if (sa !== sb) return sa - sb;
+      return b.earnedAt - a.earnedAt;
+    }
+    return b.earnedAt - a.earnedAt;
+  });
 }
