@@ -2,12 +2,102 @@
 
 **Stop larping. Lock in.**
 
-Gen Z voice task agent for the Sarvam Year-End Hackathon (Track: *Stop Procrastinating*).
-Name the task you've been delaying — by voice or text — → light Gen Z roast → 3 concrete steps → first action → 25-min lock-in timer → aura, streak & collectible cards.
+> **▶ Live demo: [lockin-ten-weld.vercel.app](https://lockin-ten-weld.vercel.app)**
 
-**Demo:** *"Bro I need study RAG, I keep scrolling"* → *"No larping. Lock in. 25 min. Step 1: embeddings quiz now."*
+Gen Z voice accountability & agentic planning co-pilot — built for the **Sarvam Year-End Hackathon** (Track: *Stop Procrastinating*). Say the task you keep delaying (by voice or text, in 7 Indian languages) → Sarvam 105B roasts you and plans it → a timed Lock In checklist, Focus Timer, Co-op Squad rooms and 30 collectible holographic cards.
 
-## Sarvam product map — all 3 live ✅
+![React](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-7-646cff?logo=vite&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-Python-009688?logo=fastapi&logoColor=white)
+![Sarvam](https://img.shields.io/badge/Sarvam%20AI-8%2F11%20products-d4ff3f)
+![Vercel](https://img.shields.io/badge/Deployed-Vercel-000?logo=vercel&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-150%2B%20unit%20%C2%B7%20E2E%20%C2%B7%20API-3dffa8)
+
+**Demo line:** *"Bro I need study RAG, I keep scrolling"* → *"No larping. Lock in. 25 min. Step 1: embeddings quiz now."*
+
+---
+
+## 🎬 Demo videos
+
+| Video 1 — Lock In in action | Video 2 — 7 languages + Co-op Squad |
+|---|---|
+| [![Watch demo video 1](https://img.youtube.com/vi/5XpcFj9KyNU/hqdefault.jpg)](https://youtube.com/shorts/5XpcFj9KyNU) | [![Watch demo video 2](https://img.youtube.com/vi/P6Nngq0z2wc/hqdefault.jpg)](https://youtube.com/shorts/P6Nngq0z2wc) |
+
+▶ **[Video 1 on YouTube](https://youtube.com/shorts/5XpcFj9KyNU?feature=share)** · ▶ **[Video 2 on YouTube](https://youtube.com/shorts/P6Nngq0z2wc?feature=share)**
+
+---
+
+## 📸 Screenshots
+
+| Desktop — bright two-column Lock In (1440×900) | Desktop — plan beside the character |
+|---|---|
+| ![desktop composer](docs/screenshots/1440x900-12-desktop-composer-cta.png) | ![desktop plan](docs/screenshots/1440x900-13-desktop-plan-2col.png) |
+
+| Desktop — glass top bar | Desktop — footer visit counter |
+|---|---|
+| ![desktop glass topbar](docs/screenshots/1440x900-14-desktop-glass-topbar.png) | ![desktop visits](docs/screenshots/1440x900-15-visit-counter.png) |
+
+| Mobile — composer right under the character (390×844) | Mobile — glass top bar |
+|---|---|
+| ![mobile composer](docs/screenshots/390x844-11-composer-cta.png) | ![mobile glass topbar](docs/screenshots/390x844-12-mobile-glass-topbar.png) |
+
+| Mobile — toasts as cards | Mobile — visit counter |
+|---|---|
+| ![mobile toast](docs/screenshots/390x844-14-toast-card.png) | ![mobile visits](docs/screenshots/390x844-15-visit-counter.png) |
+
+| Mobile — Lock In plan + source badge | Mobile — boss verdict before claiming |
+|---|---|
+| ![mobile plan](docs/screenshots/390x844-02-lockin-plan-badge.png) | ![mobile boss verdict](docs/screenshots/390x844-04-boss-verdict.png) |
+
+| Mobile — aura momentum ledger | Mobile — Co-op Squad room |
+|---|---|
+| ![mobile aura ledger](docs/screenshots/390x844-06-aura-ledger.png) | ![mobile squad](docs/screenshots/390x844-07-squad-room.png) |
+
+| Mobile — Customize Bot drawer | Mobile — card pack drop |
+|---|---|
+| ![mobile customize](docs/screenshots/390x844-08-customize-drawer.png) | ![mobile pack drop](docs/screenshots/390x844-05-pack-drop.png) |
+
+| Desktop — Sarvam Labs (Document AI token budget, Dictate, Mayura) | Desktop — mini timer + cards |
+|---|---|
+| ![desktop labs](docs/screenshots/1440x900-10-doc-ai-token-budget.png) | ![desktop mini timer](docs/screenshots/1440x900-03-mini-timer-cards.png) |
+
+| Desktop — challenge link | 360×740 small-phone layout |
+|---|---|
+| ![desktop challenge](docs/screenshots/1440x900-09-challenge-link.png) | ![360 composer](docs/screenshots/360x740-11-composer-cta.png) |
+
+---
+
+## 🌐 Languages (7) — Sarvam Indic 10B + Saaras + Bulbul
+
+| Language | Code | Voice | Translation (Mayura) |
+|---|---|---|---|
+| Hyderabadi (Roman slang) | `hyderabadi` | `hi-IN` | ✅ |
+| Hinglish | `hinglish` | `hi-IN` | ✅ |
+| हिंदी Hindi | `hindi` | `hi-IN` | ✅ |
+| English | `english` | `en-IN` | ✅ |
+| ಕನ್ನಡ Kannada | `kannada` | `kn-IN` | ✅ |
+| മലയാളം Malayalam | `malayalam` | `ml-IN` | ✅ |
+| తెలుగు Telugu | `telugu` | `te-IN` | ✅ |
+
+Roasts, plans, check-in nudges, Co-op squad nudges and Bulbul speech all follow the selected language; male and female coach voices are gender-matched. Switching language translates the existing roast/plan instead of regenerating it.
+
+---
+
+## 🧰 Tech stack
+
+| Layer | What we used |
+|---|---|
+| **Frontend** | React 19 + TypeScript, Vite, custom CSS (neon Gen Z design system, mobile-first 360/390 → desktop 1440), Web Speech API (voice input fallback), Notification API + `lib/mobile-alerts.ts` in-app fallback, Server-Sent Events for live agent streaming, `localStorage`/`sessionStorage` for binder, timer and BYOK key |
+| **Backend** | Python, FastAPI + Uvicorn, Pydantic v2, httpx, SQLite (persistent Co-op rooms), SSE streaming, JSON-file visit counter |
+| **AI — Sarvam AI** | `sarvam-105b-conversations` (roast + plan), `saaras:v4` (STT), `bulbul:v4-flash` (TTS), Sarvam Vision Document AI, Mayura Translate, Sarvam Prism (`/v2/systemone`), Dictate, Samvaad Voice Agents (skeleton) |
+| **Docs** | `pypdf`, `python-docx`, `python-multipart` (local extraction fallback + token budget) |
+| **Tests** | Vitest (86 unit), Playwright (30 E2E, mocked API), pytest (64 API) |
+| **Deploy** | Vercel (frontend, auto-deploy on `main`), FastAPI on any Python host (Render/Railway/Manus) for the backend |
+
+---
+
+## Sarvam product map — 8/11 products live ✅
 
 | Product | Model | Endpoint | Status | Code |
 |---------|-------|----------|--------|------|
@@ -233,6 +323,8 @@ All tunables live in `frontend/src/lib/config.ts`:
 | ![part5 desktop card drop](docs/screenshots/part5-desktop-1440-card-drop.png) | ![part5 desktop stats](docs/screenshots/part5-desktop-1440-stats.png) |
 
 ## Deploy (live demo) — Render backend + Vercel frontend
+
+**Live site: [lockin-ten-weld.vercel.app](https://lockin-ten-weld.vercel.app)** — every push to `main` auto-deploys the frontend.
 
 Free tier only. Deploy **backend first** so you have its URL for the frontend env var.
 
