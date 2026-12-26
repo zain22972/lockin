@@ -16,6 +16,9 @@ from backend.services.sarvam_tts import bulbul_language_code
 
 client = TestClient(app)
 DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+KANNADA = re.compile(r"[\u0C80-\u0CFF]")
+MALAYALAM = re.compile(r"[\u0D00-\u0D7F]")
+TELUGU = re.compile(r"[\u0C00-\u0C7F]")
 MILD_SWEARS = ("damn", "hell", "crap")
 HYDERABADI_MILD = ("baigan", "lanja", "dhed")
 SYNTH_TRANSCRIPT = "Bro mujhe RAG embeddings padhna hai, main baar baar phone scroll kar raha hoon"
@@ -255,6 +258,12 @@ def test_normalize_language_and_first_step_for_all_languages():
         assert step["action"]
         if lang == "hindi":
             assert DEVANAGARI.search(step["action"])
+        elif lang == "kannada":
+            assert KANNADA.search(step["action"])
+        elif lang == "malayalam":
+            assert MALAYALAM.search(step["action"])
+        elif lang == "telugu":
+            assert TELUGU.search(step["action"])
         elif lang == "hyderabadi":
             assert not DEVANAGARI.search(step["action"])
             assert "draft" in step["action"] and "baigan" in step["action"]
@@ -384,6 +393,12 @@ def test_mock_all_languages_all_tiers_and_slider_states():
             for text in [res["roast"], *res["steps"]]:
                 if lang == "hindi":
                     assert DEVANAGARI.search(text), (lang, tier, text)
+                elif lang == "kannada":
+                    assert KANNADA.search(text), (lang, tier, text)
+                elif lang == "malayalam":
+                    assert MALAYALAM.search(text), (lang, tier, text)
+                elif lang == "telugu":
+                    assert TELUGU.search(text), (lang, tier, text)
                 else:
                     assert not DEVANAGARI.search(text), (lang, tier, text)
                     assert re.search(r"[A-Za-z]", text), (lang, tier, text)
@@ -402,6 +417,9 @@ def test_roast_voice_bulbul_language_mapping():
     assert bulbul_language_code("hinglish") == "hi-IN"
     assert bulbul_language_code("hindi") == "hi-IN"
     assert bulbul_language_code("english") == "en-IN"
+    assert bulbul_language_code("kannada") == "kn-IN"
+    assert bulbul_language_code("malayalam") == "ml-IN"
+    assert bulbul_language_code("telugu") == "te-IN"
     assert bulbul_language_code(None) == "hi-IN"
 
     for language, expected in (
@@ -409,6 +427,9 @@ def test_roast_voice_bulbul_language_mapping():
         ("hinglish", "hi-IN"),
         ("hindi", "hi-IN"),
         ("english", "en-IN"),
+        ("kannada", "kn-IN"),
+        ("malayalam", "ml-IN"),
+        ("telugu", "te-IN"),
     ):
         r = client.post("/roast-voice", json={"text": "Lock in bhai", "language": language})
         assert r.status_code == 200
@@ -590,6 +611,9 @@ def test_speaker_mapping_matches_documented_bulbul_ids():
     assert speaker_for("female", "hindi") == "aparna_hi_customer"
     assert speaker_for("male", "english") == "shubh_en_recovery"
     assert speaker_for("female", "english") == "aparna_en_companion"
+    assert speaker_for("male", "kannada") == "shubh_enhi_companion"
+    assert speaker_for("female", "malayalam") == "sanchita_en_companion"
+    assert speaker_for("male", "telugu") == "shubh_enhi_companion"
     for who in ("male", "female"):
         for code in SPEAKERS[who].values():
             assert code in VALID_SPEAKERS

@@ -6,12 +6,24 @@
  * hinglish    -> Hinglish, Hindi + English mix in Roman script only, Bulbul hi-IN
  * hindi       -> Hindi in Devanagari script, Bulbul hi-IN
  * english     -> English (Latin script), Bulbul en-IN
+ * kannada     -> Kannada (ಕನ್ನಡ), Bulbul kn-IN
+ * malayalam   -> Malayalam (മലയാളം), Bulbul ml-IN
+ * telugu      -> Telugu (తెలుగు), Bulbul te-IN
  */
 
-export type Language = "hyderabadi" | "hinglish" | "hindi" | "english";
+export type Language = "hyderabadi" | "hinglish" | "hindi" | "english" | "kannada" | "malayalam" | "telugu";
 export type BubbleTier = "bad" | "mid" | "good";
+export type BulbulLocale = "en-IN" | "hi-IN" | "kn-IN" | "ml-IN" | "te-IN";
 
-export const LANGUAGES: Language[] = ["hyderabadi", "hinglish", "hindi", "english"];
+export const LANGUAGES: Language[] = [
+  "hyderabadi",
+  "hinglish",
+  "hindi",
+  "english",
+  "kannada",
+  "malayalam",
+  "telugu",
+];
 export const DEFAULT_LANGUAGE: Language = "hyderabadi";
 
 export const LANGUAGE_LABEL: Record<Language, string> = {
@@ -19,6 +31,9 @@ export const LANGUAGE_LABEL: Record<Language, string> = {
   hinglish: "Hinglish",
   hindi: "हिंदी",
   english: "English",
+  kannada: "ಕನ್ನಡ",
+  malayalam: "മലയാളം",
+  telugu: "తెలుగు",
 };
 
 export const LANGUAGE_NAME: Record<Language, string> = {
@@ -26,18 +41,38 @@ export const LANGUAGE_NAME: Record<Language, string> = {
   hinglish: "Hinglish (Roman)",
   hindi: "Hindi (Devanagari)",
   english: "English",
+  kannada: "Kannada (ಕನ್ನಡ)",
+  malayalam: "Malayalam (മലയാളം)",
+  telugu: "Telugu (తెలుగు)",
 };
+
+const LANGUAGE_SET = new Set<string>(LANGUAGES);
 
 /** Unknown / missing URL values fall back to Hyderabadi. */
 export function normalizeLanguage(value: unknown): Language {
-  return value === "hyderabadi" || value === "hinglish" || value === "hindi" || value === "english"
-    ? value
-    : DEFAULT_LANGUAGE;
+  return typeof value === "string" && LANGUAGE_SET.has(value) ? (value as Language) : DEFAULT_LANGUAGE;
 }
 
-/** Bulbul locale: Hyderabadi + Hinglish + Hindi all use hi-IN; English uses en-IN. */
-export function bulbulLanguageCode(language: Language): "en-IN" | "hi-IN" {
-  return language === "english" ? "en-IN" : "hi-IN";
+const BULBUL_LOCALE_MAP: Record<Language, BulbulLocale> = {
+  hyderabadi: "hi-IN",
+  hinglish: "hi-IN",
+  hindi: "hi-IN",
+  english: "en-IN",
+  kannada: "kn-IN",
+  malayalam: "ml-IN",
+  telugu: "te-IN",
+};
+
+/** Bulbul BCP-47 locale for all 7 supported languages. */
+export function bulbulLanguageCode(language: Language): BulbulLocale {
+  return BULBUL_LOCALE_MAP[normalizeLanguage(language)];
+}
+
+/** Browser Web Speech API recognition locale (Romanized Hindi uses en-IN for clean Latin dictation). */
+export function speechRecognitionCode(language: Language): BulbulLocale {
+  const norm = normalizeLanguage(language);
+  if (norm === "hyderabadi" || norm === "hinglish" || norm === "english") return "en-IN";
+  return BULBUL_LOCALE_MAP[norm];
 }
 
 export const DEFAULT_BUBBLES: Record<Language, Record<BubbleTier, string>> = {
@@ -60,6 +95,21 @@ export const DEFAULT_BUBBLES: Record<Language, Record<BubbleTier, string>> = {
     bad: "Bro… we need to talk about your screen time. Name the task and lock in.",
     mid: "Aesthetic planning again? Cute. Say the task and lock in for real.",
     good: "Okay LOCKED IN. Streak's alive — drop the next task and keep cooking.",
+  },
+  kannada: {
+    bad: "ಮಚ್ಚಾ… ಸ್ಕ್ರೀನ್ ಟೈಮ್ ಏನ್ ಕಥೆ? ಟಾಸ್ಕ್ ಹೇಳು ಮತ್ತು ಈಗಲೇ ಲಾಕ್ ಇನ್ ಆಗು!",
+    mid: "ಮತ್ತೆ ಸುಮ್ಮನೆ ಎಸ್ಥೆಟಿಕ್ ಪ್ಲಾನಿಂಗ್? ಸರಿ, ಟಾಸ್ಕ್ ಹೇಳು — ಈ ಸಲ ನಿಜವಾಗ್ಲೂ ಲಾಕ್ ಇನ್ ಆಗು.",
+    good: "ಸೂಪರ್ ಗುರು! ಲಾಕ್ಡ್ ಇನ್ ಆಗಿದ್ದೀಯಾ. ಸ್ಟ್ರೀಕ್ ಭರ್ಜರಿಯಾಗಿದೆ — ಮುಂದಿನ ಟಾಸ್ಕ್ ಶುರು ಮಾಡು!",
+  },
+  malayalam: {
+    bad: "മച്ചാനേ… സ്ക്രീൻ ടൈം എന്താണ് അവസ്ഥ? ടാസ്ക് പറയൂ, ഇപ്പോൾ തന്നെ ലോക്ക് ഇൻ ചെയ്യൂ!",
+    mid: "വീണ്ടും ഭംഗിയുള്ള പ്ലാനിംഗ് മാത്രമാണോ? ടാസ്ക് പറയൂ, ഇത്തവണ ശരിക്കും ലോക്ക് ഇൻ ചെയ്യൂ.",
+    good: "അടിപൊളി! ലോക്ക്ഡ് ഇൻ ആണ്. സ്ട്രീക്ക് ജീവനോടെയുണ്ട് — അടുത്ത ടാസ്ക് തുടങ്ങൂ!",
+  },
+  telugu: {
+    bad: "మావా… నీ స్క్రీన్ టైమ్ సంగతి ఏంటి? టాస్క్ చెప్పు, ఇప్పుడే లాక్ ఇన్ అవ్వు!",
+    mid: "మళ్ళీ అందమైన ప్లానింగ్ మాత్రమేనా? టాస్క్ చెప్పు — ఈసారి నిజంగా లాక్ ఇన్ అవ్వు.",
+    good: "సూపర్ మావా! లాక్డ్ ఇన్ అయ్యావు. స్ట్రీక్ అదిరిపోయింది — నెక్స్ట్ టాస్క్ స్టార్ట్ చెయ్!",
   },
 };
 

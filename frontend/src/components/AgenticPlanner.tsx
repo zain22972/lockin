@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { getSessionSarvamKey, streamAgentPlan, submitVoice, voiceBlobSupported } from "../api";
+import { speechRecognitionCode } from "../lib/language";
 import type { AgentPlanResponse, Character, Language, PlanCategory, RoastTier } from "../types";
 
 interface AgenticPlannerProps {
@@ -171,7 +172,7 @@ export function AgenticPlanner({
     if (!hasLiveSarvamKey && SpeechCtor) {
       try {
         const recog = new SpeechCtor();
-        recog.lang = language === "hindi" ? "hi-IN" : "en-IN";
+        recog.lang = speechRecognitionCode(language);
         recog.interimResults = true;
         recog.continuous = false;
         recog.maxAlternatives = 1;

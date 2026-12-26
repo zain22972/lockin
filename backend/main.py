@@ -20,7 +20,7 @@ from backend.services.sarvam_llm import roast_and_plan
 from backend.services.sarvam_stt import transcribe
 from backend.services.sarvam_tts import bulbul_language_code, resolve_speaker, speak
 
-Language = Literal["hyderabadi", "hinglish", "hindi", "english"]
+Language = Literal["hyderabadi", "hinglish", "hindi", "english", "kannada", "malayalam", "telugu"]
 RoastTier = Literal["clean", "mild", "unfiltered"]
 DEFAULT_CORS_ORIGINS = (
     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000"

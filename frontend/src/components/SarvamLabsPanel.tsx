@@ -208,6 +208,9 @@ export function SarvamLabsPanel({
                 <select value={docLang} onChange={(e) => setDocLang(e.target.value)}>
                   <option value="en-IN">en-IN</option>
                   <option value="hi-IN">hi-IN</option>
+                  <option value="kn-IN">kn-IN (ಕನ್ನಡ)</option>
+                  <option value="ml-IN">ml-IN (മലയാളം)</option>
+                  <option value="te-IN">te-IN (తెలుగు)</option>
                   <option value="indic">indic (auto)</option>
                 </select>
               </label>

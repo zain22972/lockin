@@ -32,7 +32,7 @@ from backend.bot import first_step_done, normalize_language
 from backend.services.sarvam_auth import is_mock_mode, resolve_sarvam_api_key
 from backend.services.sarvam_tts import bulbul_language_code, resolve_speaker
 
-Language = Literal["hyderabadi", "hinglish", "hindi", "english"]
+Language = Literal["hyderabadi", "hinglish", "hindi", "english", "kannada", "malayalam", "telugu"]
 Character = Literal["male", "female"]
 RoastTier = Literal["clean", "mild", "unfiltered"]
 PlanCategory = Literal["cooking", "study", "coding", "writing", "fitness", "errand", "general"]
@@ -61,6 +61,9 @@ SAMVAAD_LANGUAGE_NAME: Dict[Language, str] = {
     "hinglish": "Hindi",
     "hindi": "Hindi",
     "english": "English",
+    "kannada": "Kannada",
+    "malayalam": "Malayalam",
+    "telugu": "Telugu",
 }
 
 GREETING_BY_LANG: Dict[Language, str] = {
@@ -68,6 +71,9 @@ GREETING_BY_LANG: Dict[Language, str] = {
     "hinglish": "Oye, LOCK IN accountability call — doomscrolling band kar aur bata pehla step hua kya?",
     "hindi": "नमस्ते, यह LOCK IN चेक-इन कॉल है — क्या आपने अपना पहला स्टेप शुरू कर दिया?",
     "english": "Hey, LOCK IN accountability check-in — drop the distractions and tell me if step 1 is live.",
+    "kannada": "ಹಾಯ್ ಮಚ್ಚಾ, LOCK IN ಚೆಕ್-ಇನ್ ಕಾಲ್ — ಫೋನ್ ಪಕ್ಕಕ್ಕಿಟ್ಟು ಸ್ಟೆಪ್ 1 ಶುರು ಮಾಡಿದ್ಯಾ ಹೇಳು!",
+    "malayalam": "ഹായ് മച്ചാനേ, LOCK IN ചെക്ക്-ഇൻ കോൾ — ഫോൺ മാറ്റിവെച്ച് സ്റ്റെಪ್ 1 തുടങ്ങിയോ എന്ന് പറയൂ!",
+    "telugu": "హాయ్ మావా, LOCK IN చెక్-ఇన్ కాల్ — ఫోన్ పక్కన పెట్టి స్టెప్ 1 స్టార్ట్ చేశావా చెప్పు!",
 }
 
 
@@ -290,6 +296,21 @@ def _detect_plan_category(utterance: str) -> PlanCategory:
             "khana",
             "खाना",
             "पका",
+            "dosa",
+            "idli",
+            "sambar",
+            "upma",
+            "pongal",
+            "appam",
+            "parotta",
+            "puttu",
+            "pulao",
+            "rasam",
+            "vada",
+            "poha",
+            "paratha",
+            "rice",
+            "soup",
         )
     ):
         return "cooking"
@@ -527,6 +548,9 @@ def _deterministic_agent_plan(
             "hinglish": f"Done bhai! {minutes}-min cooking plan ready hai — prep check kar aur Start daba ke kitchen mein lock in kar!",
             "hindi": f"बढ़िया! तुम्हारा {minutes} मिनट का कुकिंग प्लान तैयार है — सामग्री चेक करो और अभी शुरू करो!",
             "english": f"Locked in! I built your {minutes}-minute cooking plan with ingredients, prep, and timed steps — hit Start and let's cook.",
+            "kannada": f"ಸೂಪರ್ ಮಚ್ಚಾ! ನಿಮ್ಮ {minutes} ನಿಮಿಷದ ಕುಕಿಂಗ್ ಪ್ಲಾನ್ ರೆಡಿ — ಪದಾರ್ಥ ಚೆಕ್ ಮಾಡಿ ಈಗಲೇ Start ಒತ್ತಿ!",
+            "malayalam": f"അടിപൊളി! നിങ്ങളുടെ {minutes} മിനിറ്റ് കുക്കിംഗ് പ്ലാൻ റെഡി — ചേരുവകൾ നോക്കി ഇപ്പോൾ തന്നെ Start അമർത്തൂ!",
+            "telugu": f"సూపర్ మావా! నీ {minutes} నిమిషాల కుకింగ్ ప్లాన్ రెడీ — పదార్థాలు చెక్ చేసి ఇప్పుడే Start నొక్కు!",
         }
     elif category == "coding":
         subject = _extract_user_subject(clean_goal) or clean_goal[:52]
@@ -549,6 +573,9 @@ def _deterministic_agent_plan(
             "hinglish": f"Coding plan ready hai ({minutes}m) — distraction tabs band kar aur Start daba!",
             "hindi": f"{minutes} मिनट का कोडिंग स्प्रिंट तैयार है — फ़ालतू टैब बंद करो और शुरू करो!",
             "english": f"Your {minutes}-minute coding sprint is mapped out. Close extra tabs, hit Start, and ship the diff.",
+            "kannada": f"ನಿಮ್ಮ {minutes} ನಿಮಿಷದ ಕೋಡಿಂಗ್ ಸ್ಪ್ರಿಂಟ್ ರೆಡಿ — ಬೇಡದ ಟ್ಯಾಬ್ ಕ್ಲೋಸ್ ಮಾಡಿ Start ಒತ್ತಿ!",
+            "malayalam": f"നിങ്ങളുടെ {minutes} മിനിറ്റ് കോഡിംഗ് സ്പ്രിന്റ് റെഡി — അനാവശ്യ ടാബുകൾ അടച്ച് Start അമർത്തൂ!",
+            "telugu": f"నీ {minutes} నిమిషాల కోడింగ్ స్ప్రింట్ రెడీ — అనవసర ట్యాబ్స్ క్లోజ్ చేసి Start నొక్కు!",
         }
     elif category == "fitness":
         subject = _extract_user_subject(clean_goal) or clean_goal[:50]
@@ -571,6 +598,9 @@ def _deterministic_agent_plan(
             "hinglish": f"{minutes}-min workout plan ready hai — excuses band kar aur Start daba!",
             "hindi": f"{minutes} मिनट का वर्कआउट प्लान तैयार है — पानी की बोतल रखो और शुरू करो!",
             "english": f"{minutes}-minute workout ready. Fill your water bottle, tap Start, and get moving.",
+            "kannada": f"{minutes} ನಿಮಿಷದ ವರ್ಕೌಟ್ ಪ್ಲಾನ್ ರೆಡಿ — ನೀರಿನ ಬಾಟಲ್ ಹಿಡಿದು Start ಒತ್ತಿ!",
+            "malayalam": f"{minutes} മിനിറ്റ് വർക്കൗട്ട് പ്ലാൻ റെഡി — വെള്ളക്കുപ്പി എടുത്ത് Start അമർത്തൂ!",
+            "telugu": f"{minutes} నిమిషాల వర్కౌట్ ప్లాన్ రెడీ — వాటర్ బాటిల్ తీసుకుని Start నొక్కు!",
         }
     elif category == "study":
         subject = _extract_user_subject(clean_goal) or clean_goal[:52]
@@ -593,6 +623,9 @@ def _deterministic_agent_plan(
             "hinglish": f"Tera {minutes}-min study plan ready hai — Start daba aur bina phone dekhe complete kar!",
             "hindi": f"तुम्हारा {minutes} मिनट का स्टडी प्लान तैयार है — फ़ोन दूर रखो और अभी शुरू करो!",
             "english": f"Your {minutes}-minute active-recall study plan is ready. Tap Start to arm the timer and checklist.",
+            "kannada": f"ನಿಮ್ಮ {minutes} ನಿಮಿಷದ ಸ್ಟಡಿ ಪ್ಲಾನ್ ರೆಡಿ — ಫೋನ್ ದೂರ ಇಟ್ಟು ಈಗಲೇ Start ಒತ್ತಿ!",
+            "malayalam": f"നിങ്ങളുടെ {minutes} മിനിറ്റ് സ്റ്റഡി പ്ലാൻ റെഡി — ഫോൺ മാറ്റിവെച്ച് Start അമർത്തൂ!",
+            "telugu": f"నీ {minutes} నిమిషాల స్టడీ ప్లాన్ రెడీ — ఫోన్ పక్కన పెట్టి ఇప్పుడే Start నొక్కు!",
         }
     elif category == "writing":
         subject = _extract_user_subject(clean_goal) or clean_goal[:52]
@@ -615,6 +648,9 @@ def _deterministic_agent_plan(
             "hinglish": f"{minutes}-min writing plan ready hai — pehle rough draft likh, editing baad mein!",
             "hindi": f"{minutes} मिनट का राइटिंग प्लान तैयार है — पहले रफ़ ड्राफ़्ट लिखो, एडिटिंग बाद में!",
             "english": f"Mapped out a {minutes}-minute write-first, edit-second plan. Hit Start and get the ugly draft down.",
+            "kannada": f"{minutes} ನಿಮಿಷದ ರೈಟಿಂಗ್ ಪ್ಲಾನ್ ರೆಡಿ — ಮೊದಲು ರಫ್ ಡ್ರಾಫ್ಟ್ ಬರೆಯಿರಿ, Start ಒತ್ತಿ!",
+            "malayalam": f"{minutes} മിനിറ്റ് റൈറ്റിംഗ് പ്ലാൻ റെഡി — ആദ്യം റഫ് ഡ്രാഫ്റ്റ് എഴുതൂ, Start അമർത്തൂ!",
+            "telugu": f"{minutes} నిమిషాల రైటింగ్ ప్లాన్ రెడీ — ముందు రఫ్ డ్రాఫ్ట్ రాయి, Start నొక్కు!",
         }
     else:
         subject = _extract_user_subject(clean_goal) or clean_goal[:54]
@@ -637,6 +673,9 @@ def _deterministic_agent_plan(
             "hinglish": f"Tera {minutes}-min action plan ready hai — Start daba aur turant shuru kar!",
             "hindi": f"तुम्हारा {minutes} मिनट का एक्शन प्लान तैयार है — अभी शुरू करो!",
             "english": f"I turned what you said into a {minutes}-minute action plan. Hit Start to load the checklist and timer.",
+            "kannada": f"ನಿಮ್ಮ {minutes} ನಿಮಿಷದ ಲಾಕ್ ಇನ್ ಪ್ಲಾನ್ ರೆಡಿ — ಈಗಲೇ Start ಒತ್ತಿ ಮುಗಿಸಿ!",
+            "malayalam": f"നിങ്ങളുടെ {minutes} മിനിറ്റ് ലോക്ക് ഇൻ പ്ലാൻ റെഡി — ഇപ്പോൾ തന്നെ Start അമർത്തൂ!",
+            "telugu": f"నీ {minutes} నిమిషాల లాక్ ఇన్ ప్లాన్ రెడీ — ఇప్పుడే Start నొక్కి పూర్తి చేయి!",
         }
 
     return {
@@ -699,7 +738,7 @@ def build_agentic_plan(
         prompt = (
             f"You are {bot_state}, an energetic agentic LOCK IN co-pilot ({character}, roast_tier={roast_tier}). "
             f"The user asked: '{clean_goal}'. Detected category: {category}. "
-            f"Reply in {lang} (Roman script for hyderabadi/hinglish/english, Devanagari for hindi). "
+            f"Reply in {lang} (Roman script for hyderabadi/hinglish/english; native script for hindi/kannada/malayalam/telugu). "
             "Build a practical, concrete plan they can start immediately. If it is a cooking plan, list actual "
             "ingredients & kitchen prep in prep_items and 3 timed cooking steps in steps. "
             "Return ONLY valid JSON with keys: "

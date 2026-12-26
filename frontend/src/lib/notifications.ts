@@ -15,7 +15,7 @@ export type Character = "male" | "female";
 export type Tone = "strong" | "medium" | "hype";
 export type ReminderScenario = "procrastinating" | "task_delayed" | "timer_not_started" | "streak_dying";
 export type NotificationSupport = "granted" | "denied" | "default" | "unsupported";
-export type Language = "hyderabadi" | "hinglish" | "hindi" | "english";
+export type Language = "hyderabadi" | "hinglish" | "hindi" | "english" | "kannada" | "malayalam" | "telugu";
 export const DEFAULT_LANGUAGE: Language = "hyderabadi";
 
 export interface ReminderSettings {
@@ -135,6 +135,9 @@ const TITLE_SUFFIX: Record<Language, string> = {
   hinglish: "watching.",
   hyderabadi: "dekh raha hai.",
   hindi: "देख रहा है।",
+  kannada: "ನೋಡ್ತಿದ್ದಾನೆ.",
+  malayalam: "നോക്കുന്നുണ്ട്.",
+  telugu: "చూస్తున్నాడు.",
 };
 
 interface BodyCtx {
@@ -145,6 +148,9 @@ interface BodyCtx {
 
 function streakPhrase(streak: number, language: Language): string {
   if (language === "hindi") return streak > 0 ? `${streak}-दिन का स्ट्रीक` : "तेरा स्ट्रीक";
+  if (language === "kannada") return streak > 0 ? `${streak}-ದಿನದ ಸ್ಟ್ರೀಕ್` : "ನಿನ್ನ ಸ್ಟ್ರೀಕ್";
+  if (language === "malayalam") return streak > 0 ? `${streak}-ദിവസത്തെ സ്ട്രീക്ക്` : "നിന്റെ സ്ട്രീക്ക്";
+  if (language === "telugu") return streak > 0 ? `${streak}-రోజుల స్ట్రీక్` : "నీ స్ట్రీక్";
   return streak > 0 ? `${streak}-day streak is` : "Your streak is";
 }
 
@@ -244,6 +250,75 @@ const BODIES: Record<Language, Record<Tier, Record<ReminderScenario, (c: BodyCtx
         `लीजेंड्स भी ब्रेक लेते हैं। ${taskStart} आज भी हो सकता है — एक 25 मिनट का रेप, ऑरा समेत। तू कर लेगा!`,
       timer_not_started: ({ taskStart }) => `टाइमर इंतज़ार कर रहा है, चैंप। ${taskStart}, 25 मिनट, एक और ऑरा हाल। तू कर लेगा!`,
       streak_dying: ({ streakStart }) => `${streakStart} लेजेंडरी लग रहा है। आज एक 25 मिनट का सेशन रौशनी जलाए रखेगा। चलो!`,
+    },
+  },
+  kannada: {
+    bad: {
+      procrastinating: ({ taskStart }) =>
+        `${taskStart} ಇನ್ನೂ ಓಪನ್ ಆಗಿಲ್ವಾ? ದಿನವಿಡೀ "ಈಗ ಶುರು ಮಾಡ್ತೀನಿ" ಅಂತಿದ್ದೀಯಾ. 25 ನಿಮಿಷ ಲಾಕ್ ಇನ್ ಆಗು. ಈಗಲೇ!`,
+      task_delayed: ({ taskStart }) => `${taskStart} ಮತ್ತೆ ಮುಂದೂಡಿದೆ. ಇದು ಪ್ಲಾನಿಂಗ್ ಅಲ್ಲ, ಟೈಮ್ ಪಾಸ್. 25 ನಿಮಿಷ ಈಗಲೇ ಶುರು ಮಾಡು.`,
+      timer_not_started: ({ task }) => `ಟೈಮರ್ ಇನ್ನೂ 25:00 ನಲ್ಲೇ ಇದೆ, ${task} ತಾನಾಗೇ ಮುಗಿಯಲ್ಲ. START ಒತ್ತಿ ಶುರು ಮಾಡು.`,
+      streak_dying: ({ streakStart }) => `${streakStart} ಉಸಿರು ಹಿಡಿದು ಕೂತಿದೆ. ಮಧ್ಯರಾತ್ರಿ ಒಳಗೆ ಒಂದು 25-ನಿಮಿಷದ ಸೆಷನ್ ಮುಗಿಸು.`,
+    },
+    mid: {
+      procrastinating: ({ taskStart }) =>
+        `ಪ್ಲಾನಿಂಗ್ ಜಾಸ್ತಿ, ಆಕ್ಷನ್ ಸೊನ್ನೆ. ${taskStart} ಇನ್ನೂ ಮುಟ್ಟಿಲ್ಲ. ಒಂದು ನಿಜವಾದ ಸ್ಟೆಪ್ ತಗೋ.`,
+      task_delayed: ({ taskStart }) => `ಮತ್ತೆ ಲೇಟ್? ನೋಟ್ಸ್ ಚೆನ್ನಾಗಿದೆ, ಪ್ರೋಗ್ರೆಸ್ ಇಲ್ಲ. ${taskStart}, 25 ನಿಮಿಷ ಶುರು ಮಾಡು.`,
+      timer_not_started: ({ taskStart }) =>
+        `ಟೈಮರ್ ಶುರುವಾಗಿಲ್ಲ. ಪ್ಲಾನ್ ರೆಡಿ ಇದೆ — ${taskStart} ಮುಗಿಸಲು ಈಗ START ಒತ್ತಿ.`,
+      streak_dying: ({ streakStart }) => `${streakStart} ಮಂಕಾಗುತ್ತಿದೆ. ಒಂದು 25-ನಿಮಿಷದ ಸೆಷನ್ ಮಾಡಿ ಕಾಪಾಡಿಕೋ.`,
+    },
+    good: {
+      procrastinating: ({ task }) => `ಆರಾ ಫುಲ್ ಹೈ ಇದೆ! ಮುಂದೆ: ${task} — 25 ನಿಮಿಷ ಮಾಡಿ ಸ್ಟ್ರೀಕ್ ಇನ್ನಷ್ಟು ಬಲಪಡಿಸು!`,
+      task_delayed: ({ taskStart }) => `ಲೆಜೆಂಡ್ಸ್ ಕೂಡ ಬ್ರೇಕ್ ತಗೊಳ್ತಾರೆ. ${taskStart} ಇವತ್ತೇ ಮುಗಿಸಬಹುದು — 25 ನಿಮಿಷ ಲಾಕ್ ಇನ್ ಆಗು!`,
+      timer_not_started: ({ taskStart }) => `ಟೈಮರ್ ಕಾಯ್ತಿದೆ ಚಾಂಪ್! ${taskStart}, 25 ನಿಮಿಷ, ಇನ್ನೊಂದು ಆರಾ ಗೆಲುವು!`,
+      streak_dying: ({ streakStart }) => `${streakStart} ಭರ್ಜರಿಯಾಗಿದೆ! ಇವತ್ತಿನ 25-ನಿಮಿಷದ ಸೆಷನ್ ಜ್ವಾಲೆ ಉಳಿಸುತ್ತೆ. ಶುರು ಮಾಡು!`,
+    },
+  },
+  malayalam: {
+    bad: {
+      procrastinating: ({ taskStart }) =>
+        `${taskStart} ഇപ്പോഴും തുറന്നിട്ടില്ലേ? ദിവസം മുഴുവൻ "ഇപ്പോൾ തുടങ്ങാം" എന്ന് പറയുന്നു. 25 മിനിറ്റ് ലോക്ക് ഇൻ ചെയ്യൂ!`,
+      task_delayed: ({ taskStart }) => `${taskStart} വീണ്ടും നീട്ടിവെച്ചു. ഇത് പ്ലാനിംഗ് അല്ല, സമയം കളയലാണ്. 25 മിനിറ്റ് ഇപ്പോൾ തുടങ്ങൂ.`,
+      timer_not_started: ({ task }) => `ടൈമർ ഇപ്പോഴും 25:00-ൽ ആണ്, ${task} താനേ തീരില്ല. START അമർത്തൂ.`,
+      streak_dying: ({ streakStart }) => `${streakStart} അപകടത്തിലാണ്. അർദ്ധരാത്രിക്ക് മുമ്പ് ഒരു 25-മിനിറ്റ് സെഷൻ ചെയ്യൂ.`,
+    },
+    mid: {
+      procrastinating: ({ taskStart }) =>
+        `പ്ലാനിംഗ് ധാരാളം, പ്രവൃത്തി പൂജ്യം. ${taskStart} ഇതുവരെ തൊട്ടിട്ടില്ല. ഒരു യഥാർത്ഥ സ്റ്റെപ്പ് തുടങ്ങൂ.`,
+      task_delayed: ({ taskStart }) => `വീണ്ടും വൈകിയോ? പ്ലാൻ ഭംഗിയുണ്ട്, പുരോഗതി ഇല്ല. ${taskStart}, 25 മിനിറ്റ് തുടങ്ങൂ.`,
+      timer_not_started: ({ taskStart }) =>
+        `ടൈമർ തുടങ്ങിയില്ല. വൈബ് ഉണ്ട്, പ്ലാൻ ഉണ്ട് — ${taskStart} പൂർത്തിയാക്കാൻ START അമർത്തൂ.`,
+      streak_dying: ({ streakStart }) => `${streakStart} മങ്ങുകയാണ്. ഒരു 25-മിനിറ്റ് സെഷൻ ചെയ്ത് അത് നിലനിർത്തൂ.`,
+    },
+    good: {
+      procrastinating: ({ task }) => `ഓറ ഫുൾ ഹൈ ആണ്! അടുത്തത്: ${task} — 25 മിനിറ്റ് ചെയ്ത് സ്ട്രീക്ക് ഉയർത്തൂ!`,
+      task_delayed: ({ taskStart }) => `ലെജൻഡ്സും ഇടയ്ക്ക് ബ്രേക്ക് എടുക്കും. ${taskStart} ഇന്നും തീർക്കാം — 25 മിനിറ്റ് ലോക്ക് ഇൻ ചെയ്യൂ!`,
+      timer_not_started: ({ taskStart }) => `ടൈമർ കാത്തിരിക്കുന്നു ചാമ്പ്! ${taskStart}, 25 മിനിറ്റ്, ഒരു ഓറ കൂടി നേടൂ!`,
+      streak_dying: ({ streakStart }) => `${streakStart} ലെജൻഡറിയാണ്! ഇന്നത്തെ 25-മിനിറ്റ് സെഷൻ തീനാളം കത്തിച്ചുവെക്കും!`,
+    },
+  },
+  telugu: {
+    bad: {
+      procrastinating: ({ taskStart }) =>
+        `${taskStart} ఇంకా ఓపెన్ చేయలేదా? రోజంతా "ఇప్పుడే స్టార్ట్" అంటున్నావు. 25 నిమిషాలు లాక్ ఇన్ అవ్వు. ఇప్పుడే!`,
+      task_delayed: ({ taskStart }) => `${taskStart} మళ్ళీ వాయిదా వేశావు. ఇది ప్లానింగ్ కాదు, లార్పింగ్. 25 నిమిషాలు ఇప్పుడే మొదలుపెట్టు.`,
+      timer_not_started: ({ task }) => `టైమర్ ఇంకా 25:00 దగ్గరే ఉంది, ${task} దానంతట అదే పూర్తి కాదు. START నొక్కు.`,
+      streak_dying: ({ streakStart }) => `${streakStart} వెంటిలేటర్ మీద ఉంది. అర్ధరాత్రి లోపు ఒక 25-నిమిషాల సెషన్ పూర్తి చేయి.`,
+    },
+    mid: {
+      procrastinating: ({ taskStart }) =>
+        `ప్లానింగ్ ఎక్కువ, పని సున్నా. ${taskStart} ఇంకా ముట్టుకోలేదు. ఒక అసలైన స్టెప్ మొదలుపెట్టు.`,
+      task_delayed: ({ taskStart }) => `మళ్ళీ లేట్? నోట్స్ బాగున్నాయి, ప్రోగ్రెస్ సున్నా. ${taskStart}, 25 నిమిషాలు స్టార్ట్ చెయ్.`,
+      timer_not_started: ({ taskStart }) =>
+        `టైమర్ స్టార్ట్ కాలేదు. ప్లాన్ రెడీగా ఉంది — ${taskStart} పూర్తి చేయడానికి START నొక్కు.`,
+      streak_dying: ({ streakStart }) => `${streakStart} తగ్గిపోతోంది. ఒక 25-నిమిషాల సెషన్ చేసి కాపాడుకో.`,
+    },
+    good: {
+      procrastinating: ({ task }) => `ఆరా ఫుల్ హై! నెక్స్ట్: ${task} — 25 నిమిషాలు చేసి స్ట్రీక్ ఇంకా పెంచు!`,
+      task_delayed: ({ taskStart }) => `లెజెండ్స్ కూడా బ్రేక్ తీసుకుంటారు. ${taskStart} ఈరోజే పూర్తి చేయొచ్చు — 25 నిమిషాలు లాక్ ఇన్ అవ్వు!`,
+      timer_not_started: ({ taskStart }) => `టైమర్ వెయిట్ చేస్తోంది ఛాంప్! ${taskStart}, 25 నిమిషాలు, ఇంకో ఆరా విన్!`,
+      streak_dying: ({ streakStart }) => `${streakStart} లెజెండరీగా ఉంది! ఈరోజు 25-నిమిషాల సెషన్ జ్వాలను నిలబెడుతుంది!`,
     },
   },
 };

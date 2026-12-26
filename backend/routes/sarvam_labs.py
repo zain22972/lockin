@@ -29,7 +29,7 @@ from backend.services.sarvam_doc_ai import (
 
 router = APIRouter(tags=["sarvam-labs-skeleton"])
 
-Language = Literal["hyderabadi", "hinglish", "hindi", "english"]
+Language = Literal["hyderabadi", "hinglish", "hindi", "english", "kannada", "malayalam", "telugu"]
 Character = Literal["male", "female"]
 RoastTier = Literal["clean", "mild", "unfiltered"]
 OutputFormat = Literal["md", "html", "json"]

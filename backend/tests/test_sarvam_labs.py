@@ -219,3 +219,25 @@ def test_byok_header_switches_health_mode_without_leaking(monkeypatch):
     assert client.get("/health", headers={"X-Sarvam-Api-Key": "sk_demo_live_key"}).json()["sarvam_mode"] == "live"
     # Subsequent request without header stays cleanly in mock mode
     assert client.get("/health").json()["sarvam_mode"] == "mock"
+
+
+def test_south_indian_languages_agent_plan_and_blueprint(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_SARVAM", "true")
+    for lang, expected_code in (("kannada", "kn-IN"), ("malayalam", "ml-IN"), ("telugu", "te-IN")):
+        bp = client.post(
+            "/agent/blueprint",
+            json={"character": "male", "language": lang, "task": "Study DBMS unit 2"},
+        )
+        assert bp.status_code == 200
+        assert bp.json()["language_code"] == expected_code
+
+        plan = client.post(
+            "/agent/plan",
+            json={"utterance": "Make masala dosa in 25 min", "language": lang},
+        )
+        assert plan.status_code == 200
+        data = plan.json()
+        assert data["category"] == "cooking"
+        assert data["recommended_timer_minutes"] == 25
+        assert len(data["steps"]) == 3
+        assert len(data["agent_reply"]) > 10

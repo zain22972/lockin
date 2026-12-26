@@ -23,8 +23,11 @@ const MIN = 60 * 1000;
 const at = (hour, minute = 0) => new Date(2026, 11, 25, hour, minute, 0, 0);
 const quietOff = { ...DEFAULT_SETTINGS, autoEnabled: true, quietEnabled: false };
 const quietOn = { autoEnabled: true, quietEnabled: true, quietStart: "22:00", quietEnd: "07:00" };
-const LANGS = ["hyderabadi", "hinglish", "hindi", "english"];
+const LANGS = ["hyderabadi", "hinglish", "hindi", "english", "kannada", "malayalam", "telugu"];
 const DEVANAGARI = /[\u0900-\u097F]/;
+const KANNADA = /[\u0C80-\u0CFF]/;
+const MALAYALAM = /[\u0D00-\u0D7F]/;
+const TELUGU = /[\u0C00-\u0C7F]/;
 
 test("tone mapping: Cooked/Girlllll strong, Performative medium, Locked/Girl Boss hype", () => {
   assert.equal(toneForTier("bad"), "strong");
@@ -145,6 +148,18 @@ test("every scenario x tier x character x language builds complete localized cop
             assert.match(r.title, DEVANAGARI);
             assert.match(r.body, DEVANAGARI);
             assert.ok(r.title.endsWith("देख रहा है।"));
+          } else if (language === "kannada") {
+            assert.match(r.title, KANNADA);
+            assert.match(r.body, KANNADA);
+            assert.ok(r.title.endsWith("ನೋಡ್ತಿದ್ದಾನೆ."));
+          } else if (language === "malayalam") {
+            assert.match(r.title, MALAYALAM);
+            assert.match(r.body, MALAYALAM);
+            assert.ok(r.title.endsWith("നോക്കുന്നുണ്ട്."));
+          } else if (language === "telugu") {
+            assert.match(r.title, TELUGU);
+            assert.match(r.body, TELUGU);
+            assert.ok(r.title.endsWith("చూస్తున్నాడు."));
           } else {
             assert.ok(r.title.endsWith("watching.") || r.title.endsWith("dekh raha hai."));
             assert.doesNotMatch(r.body, DEVANAGARI);
@@ -187,6 +202,9 @@ test("hype tone never roasts in any language", () => {
     hinglish: /Let's go!|You've got this!|legendary|Aura/i,
     hindi: /चलो!|तू कर लेगा|लेजेंडरी|ऑरा/,
     english: /Let's go!|You've got this!|legendary|aura/,
+    kannada: /ಆರಾ|ಲೆಜೆಂಡ್ಸ್|ಚಾಂಪ್|ಭರ್ಜರಿ/,
+    malayalam: /ഓറ|ലെജൻഡ്സ|ചാമ്പ്|ലെജൻഡറി/,
+    telugu: /ఆరా|లెజెండ్స్|ఛాంప్|లెజెండరీ/,
   };
   for (const language of LANGS) {
     for (const scenario of REMINDER_SCENARIOS) {

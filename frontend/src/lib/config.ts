@@ -130,12 +130,18 @@ export const SPEAKERS: Record<Character, Record<Language, string>> = {
     hinglish: "sunny_enhi_customer",
     hindi: "shubh_hi_customer",
     english: "shubh_en_recovery",
+    kannada: "shubh_enhi_companion",
+    malayalam: "shubh_enhi_companion",
+    telugu: "shubh_enhi_companion",
   },
   female: {
     hyderabadi: "simran_enhi_customer",
     hinglish: "simran_enhi_customer",
     hindi: "aparna_hi_customer",
     english: "aparna_en_companion",
+    kannada: "sanchita_en_companion",
+    malayalam: "sanchita_en_companion",
+    telugu: "sanchita_en_companion",
   },
 };
 

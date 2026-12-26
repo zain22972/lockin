@@ -25,23 +25,39 @@ SPEAKERS = {
         "hinglish": "sunny_enhi_customer",
         "hindi": "shubh_hi_customer",
         "english": "shubh_en_recovery",
+        "kannada": "shubh_enhi_companion",
+        "malayalam": "shubh_enhi_companion",
+        "telugu": "shubh_enhi_companion",
     },
     "female": {
         "hyderabadi": "simran_enhi_customer",
         "hinglish": "simran_enhi_customer",
         "hindi": "aparna_hi_customer",
         "english": "aparna_en_companion",
+        "kannada": "sanchita_en_companion",
+        "malayalam": "sanchita_en_companion",
+        "telugu": "sanchita_en_companion",
     },
 }
 VALID_SPEAKERS = frozenset(code for by_lang in SPEAKERS.values() for code in by_lang.values())
 DEFAULT_SPEAKER = "shubh_enhi_ads"
 
+BULBUL_LOCALES = {
+    "hyderabadi": "hi-IN",
+    "hinglish": "hi-IN",
+    "hindi": "hi-IN",
+    "english": "en-IN",
+    "kannada": "kn-IN",
+    "malayalam": "ml-IN",
+    "telugu": "te-IN",
+}
+
 _client: Optional[Any] = None
 
 
 def bulbul_language_code(language: Optional[str]) -> str:
-    """Bulbul locale: Hyderabadi/Hinglish/Hindi -> hi-IN, English -> en-IN."""
-    return "en-IN" if normalize_language(language) == "english" else "hi-IN"
+    """Bulbul BCP-47 locale for all 7 supported LOCK IN languages."""
+    return BULBUL_LOCALES.get(normalize_language(language), "hi-IN")
 
 
 def speaker_for(character: Optional[str], language: Optional[str]) -> str:
