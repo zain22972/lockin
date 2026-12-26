@@ -199,6 +199,64 @@ export interface CoopRoomResponse {
   nudges: CoopNudge[];
 }
 
+export type PrismCardBoost = "standard" | "rare_boost" | "epic_boost";
+
+export interface PrismJudgeResponse {
+  model: string;
+  endpoint: string;
+  language: Language;
+  mode: "teach_back" | "excuse";
+  pass_teach_back: boolean;
+  mastery_prob: number;
+  mastery_pct: number;
+  excuse_prob: number;
+  excuse_detected: boolean;
+  card_boost: PrismCardBoost;
+  boost_probabilities: Record<string, number>;
+  reason: string;
+  source: string;
+}
+
+export interface MayuraTranslateResponse {
+  translated_text: string;
+  source_language_code: string;
+  target_language_code: string;
+  target_language: Language;
+  model: string;
+  endpoint: string;
+  request_id?: string | null;
+  source: string;
+}
+
+export interface MayuraTranslateBatchResponse {
+  translations: string[];
+  target_language: Language;
+  target_language_code: string;
+  model: string;
+  endpoint: string;
+  source: string;
+}
+
+export interface DictateCorrection {
+  heard: string;
+  wrote: string;
+  source: string;
+}
+
+export interface DictateCleanResponse {
+  model: string;
+  endpoint: string;
+  language: Language;
+  language_code: string;
+  transcript: string;
+  clean_markdown: string;
+  checklist_steps: string[];
+  suggested_task: string;
+  corrections: DictateCorrection[];
+  degraded?: string | null;
+  source: string;
+}
+
 export interface Card {
   id: string;
   name: string;

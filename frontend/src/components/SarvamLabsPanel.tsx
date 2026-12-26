@@ -1,17 +1,21 @@
 import { useEffect, useState } from "react";
 import {
   buildAgentBlueprint,
+  cleanWithDictate,
   createAgentSession,
   getAgentStatus,
   getDocAiResults,
   getDocAiStatus,
   submitDocAiParse,
+  translateWithMayura,
 } from "../api";
+import { LANGUAGE_NAME } from "../lib/language";
 import type {
   AgentBlueprintResponse,
   AgentSessionResponse,
   AgentStatusResponse,
   Character,
+  DictateCleanResponse,
   DocAiContentType,
   DocAiOutputFormat,
   DocAiParseResponse,
@@ -28,6 +32,7 @@ interface SarvamLabsPanelProps {
   botState: string;
   activeTask: string;
   onSendTaskToLockIn: (task: string) => void;
+  onLaunchChecklist?: (title: string, steps: string[]) => void;
   onToast: (msg: string) => void;
 }
 
@@ -44,6 +49,7 @@ export function SarvamLabsPanel({
   botState,
   activeTask,
   onSendTaskToLockIn,
+  onLaunchChecklist,
   onToast,
 }: SarvamLabsPanelProps) {
   /* ----- Document AI skeleton state ----- */
@@ -57,6 +63,17 @@ export function SarvamLabsPanel({
   const [docJob, setDocJob] = useState<DocAiParseResponse | null>(null);
   const [docStatus, setDocStatus] = useState<DocAiStatusResponse | null>(null);
   const [docResults, setDocResults] = useState<DocAiResultsResponse | null>(null);
+  const [docTranslated, setDocTranslated] = useState<string | null>(null);
+  const [docTranslating, setDocTranslating] = useState(false);
+
+  /* ----- Sarvam Dictate state ----- */
+  const [dictateFile, setDictateFile] = useState<File | null>(null);
+  const [dictateText, setDictateText] = useState(
+    "Um okay so basically I have my DBMS exam on Friday, uh, I need to revise BCNF normalization and like practice 5 SQL join queries, and also uh finish my project README before 10 PM.",
+  );
+  const [dictateLoading, setDictateLoading] = useState(false);
+  const [dictateError, setDictateError] = useState<string | null>(null);
+  const [dictateResult, setDictateResult] = useState<DictateCleanResponse | null>(null);
 
   /* ----- Voice Agent (Samvaad) skeleton state ----- */
   const [agentStatus, setAgentStatus] = useState<AgentStatusResponse | null>(null);
@@ -100,10 +117,46 @@ export function SarvamLabsPanel({
       setDocStatus(status);
       const results = await getDocAiResults(job.job_id, docFormat);
       setDocResults(results);
+      setDocTranslated(null);
     } catch (err) {
       setDocError(err instanceof Error ? err.message : "Document AI parse failed");
     } finally {
       setDocLoading(false);
+    }
+  }
+
+  async function runDocTranslate() {
+    if (!docResults) return;
+    setDocTranslating(true);
+    try {
+      const res = await translateWithMayura({
+        text: docResults.markdown.slice(0, 950),
+        target_language: language,
+      });
+      setDocTranslated(res.translated_text);
+      onToast(`Translated Document AI notes → ${LANGUAGE_NAME[language]} via Mayura!`);
+    } catch (err) {
+      setDocError(err instanceof Error ? err.message : "Mayura translation failed");
+    } finally {
+      setDocTranslating(false);
+    }
+  }
+
+  async function runDictateClean() {
+    setDictateLoading(true);
+    setDictateError(null);
+    try {
+      const res = await cleanWithDictate({
+        file: dictateFile,
+        filename: dictateFile?.name,
+        rawText: dictateText,
+        language,
+      });
+      setDictateResult(res);
+    } catch (err) {
+      setDictateError(err instanceof Error ? err.message : "Sarvam Dictate cleanup failed");
+    } finally {
+      setDictateLoading(false);
     }
   }
 
@@ -148,12 +201,12 @@ export function SarvamLabsPanel({
   return (
     <div className="labs-stack" data-testid="sarvam-labs">
       <section className="panel labs-hero">
-        <div className="labs-kicker">SARVAM AI ARCHITECTURE SKELETONS · MOCK-READY</div>
+        <div className="labs-kicker">SARVAM AI LABS · 8 / 11 PRODUCTS LIVE</div>
         <h2 className="section-title">SARVAM LABS</h2>
         <p className="labs-lead">
-          Two official-docs-aligned skeletons wired into FastAPI with zero-credit mock fallback:{" "}
-          <b>Sarvam Document AI</b> (<code>sarvam-vision-v1</code>) for turning PDFs/notes into Lock In steps, and{" "}
-          <b>Sarvam Voice Agents (Samvaad)</b> for real-time accountability calls.
+          Live + zero-credit mock-ready Sarvam AI studios wired into FastAPI: <b>Sarvam Document AI</b> (
+          <code>sarvam-vision-v1</code>), <b>Mayura Translate</b> (<code>mayura:v1</code>),{" "}
+          <b>Sarvam Dictate</b> (<code>/v2/dictate</code>), and <b>Voice Agents (Samvaad)</b>.
         </p>
       </section>
 
@@ -269,6 +322,15 @@ export function SarvamLabsPanel({
 
               <pre className="labs-code">{docResults.markdown}</pre>
 
+              {docTranslated && (
+                <div className="mayura-doc-box" data-testid="doc-ai-translated">
+                  <div className="labs-sub-label">
+                    🌐 Translated to {LANGUAGE_NAME[language]} via Mayura (mayura:v1)
+                  </div>
+                  <pre className="labs-code">{docTranslated}</pre>
+                </div>
+              )}
+
               <div className="labs-action-bar">
                 <button
                   type="button"
@@ -280,10 +342,117 @@ export function SarvamLabsPanel({
                 </button>
                 <button
                   type="button"
+                  className="btn btn-neon"
+                  onClick={() => void runDocTranslate()}
+                  disabled={docTranslating}
+                  data-testid="doc-ai-translate"
+                >
+                  {docTranslating ? "Translating…" : `🌐 Translate (${LANGUAGE_NAME[language]})`}
+                </button>
+                <button
+                  type="button"
                   className="btn btn-ghost"
                   onClick={() => void copySnippet(docResults.markdown, "parsed Markdown")}
                 >
                   Copy Markdown
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* ---------- SARVAM DICTATE (BRAIN-DUMP -> MARKDOWN & CHECKLIST) ---------- */}
+        <section className="panel labs-card" data-testid="dictate-panel">
+          <div className="labs-card-head">
+            <div>
+              <span className="labs-badge badge-lime">LIVE · SARVAM DICTATE</span>
+              <h3 className="labs-card-title">Brain-Dump → Clean Notes &amp; Checklist</h3>
+            </div>
+            <code className="labs-model-tag">/v2/dictate</code>
+          </div>
+
+          <p className="muted labs-desc">
+            Upload a spoken lecture/kitchen voice memo or paste a messy brain-dump.{" "}
+            <b>Sarvam Dictate</b> strips filler words (<code>um</code>, <code>uh</code>, <code>like</code>,{" "}
+            <code>basically</code>) and turns it into crisp Markdown bullets + a 1-click Lock In checklist.
+          </p>
+
+          <div className="labs-form">
+            <label className="labs-field">
+              <span>Optional audio clip (WAV, MP3, WebM, M4A, OGG — up to 30s live)</span>
+              <input
+                type="file"
+                accept="audio/*,.wav,.mp3,.webm,.m4a,.ogg"
+                onChange={(e) => setDictateFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+
+            <label className="labs-field">
+              <span>Or type / paste a messy spoken brain-dump</span>
+              <textarea
+                className="dictate-textarea"
+                rows={3}
+                value={dictateText}
+                onChange={(e) => setDictateText(e.target.value)}
+                placeholder="Um okay so basically I need to revise DBMS and like finish my slides..."
+                maxLength={1000}
+                data-testid="dictate-input"
+              />
+            </label>
+
+            <button
+              type="button"
+              className="btn btn-neon"
+              onClick={() => void runDictateClean()}
+              disabled={dictateLoading || (!dictateFile && !dictateText.trim())}
+              data-testid="dictate-run"
+            >
+              {dictateLoading ? "Cleaning brain-dump…" : "🎙 Clean with Sarvam Dictate"}
+            </button>
+          </div>
+
+          {dictateError && <p className="labs-error">⚠️ {dictateError}</p>}
+
+          {dictateResult && (
+            <div className="labs-output" data-testid="dictate-output">
+              <div className="labs-meta-row">
+                <span>
+                  Model: <code>{dictateResult.model}</code>
+                </span>
+                <span>
+                  Locale: <code>{dictateResult.language_code}</code>
+                </span>
+                <span>
+                  Fillers stripped: <b>{dictateResult.corrections.length}</b>
+                </span>
+                <span>
+                  Source: <b>{dictateResult.source}</b>
+                </span>
+              </div>
+
+              <pre className="labs-code">{dictateResult.clean_markdown}</pre>
+
+              <div className="labs-action-bar">
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  onClick={() => {
+                    if (onLaunchChecklist) {
+                      onLaunchChecklist(dictateResult.suggested_task, dictateResult.checklist_steps);
+                    } else {
+                      onSendTaskToLockIn(dictateResult.suggested_task);
+                    }
+                  }}
+                  data-testid="dictate-launch-checklist"
+                >
+                  ⚡ Load Checklist into Lock In →
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => void copySnippet(dictateResult.clean_markdown, "Dictate Markdown")}
+                >
+                  Copy Notes
                 </button>
               </div>
             </div>

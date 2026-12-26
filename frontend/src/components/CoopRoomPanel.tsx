@@ -6,8 +6,10 @@ import {
   joinCoopRoom,
   sendCoopNudge,
   syncCoopMember,
+  translateBatchWithMayura,
 } from "../api";
-import type { Character, CoopRoomResponse, Tier } from "../types";
+import { LANGUAGE_NAME } from "../lib/language";
+import type { Character, CoopRoomResponse, Language, Tier } from "../types";
 import { Mascot } from "./Mascot";
 
 interface CoopRoomPanelProps {
@@ -15,6 +17,7 @@ interface CoopRoomPanelProps {
   memberId: string | null;
   initialRoomCode?: string | null;
   character: Character;
+  language?: Language;
   tier: Tier;
   score: number;
   activeTask: string;
@@ -37,6 +40,7 @@ export function CoopRoomPanel({
   memberId,
   initialRoomCode,
   character,
+  language = "hyderabadi",
   tier,
   score,
   activeTask,
@@ -51,10 +55,38 @@ export function CoopRoomPanel({
   const [nudgeText, setNudgeText] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [autoTranslate, setAutoTranslate] = useState(false);
+  const [translatingNudges, setTranslatingNudges] = useState(false);
+  const [translatedMap, setTranslatedMap] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (initialRoomCode && !joinCode) setJoinCode(initialRoomCode);
   }, [initialRoomCode, joinCode]);
+
+  useEffect(() => {
+    if (!autoTranslate || !room || room.nudges.length === 0) return;
+    let active = true;
+    setTranslatingNudges(true);
+    const texts = room.nudges.map((n) => n.text);
+    void translateBatchWithMayura({ texts, target_language: language })
+      .then((res) => {
+        if (!active) return;
+        const next: Record<string, string> = {};
+        room.nudges.forEach((n, idx) => {
+          if (res.translations[idx]) next[n.id] = res.translations[idx];
+        });
+        setTranslatedMap(next);
+      })
+      .catch(() => {
+        /* keep original nudges if Mayura endpoint unavailable */
+      })
+      .finally(() => {
+        if (active) setTranslatingNudges(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [autoTranslate, language, room]);
 
   // Poll live room state every 5 seconds while inside a room so buddies see updates
   useEffect(() => {
@@ -346,7 +378,22 @@ export function CoopRoomPanel({
           </section>
 
           <section className="panel">
-            <h3 className="section-title">SQUAD NUDGES</h3>
+            <div className="result-head">
+              <h3 className="section-title">SQUAD NUDGES</h3>
+              <button
+                type="button"
+                className={`btn ${autoTranslate ? "btn-neon" : "btn-ghost"} mayura-toggle-btn`}
+                onClick={() => setAutoTranslate((prev) => !prev)}
+                data-testid="coop-translate-toggle"
+              >
+                🌐{" "}
+                {autoTranslate
+                  ? translatingNudges
+                    ? "Translating…"
+                    : `Mayura → ${LANGUAGE_NAME[language]} ✓`
+                  : `Translate → ${LANGUAGE_NAME[language]}`}
+              </button>
+            </div>
             <div className="coop-quick-nudges">
               {QUICK_NUDGES.map((msg) => (
                 <button
@@ -384,7 +431,18 @@ export function CoopRoomPanel({
             <ul className="coop-nudge-feed" data-testid="coop-nudge-feed">
               {room.nudges.map((n) => (
                 <li key={n.id} className={`coop-nudge-item kind-${n.kind}`}>
-                  <b>{n.sender}</b>: {n.text}
+                  <b>{n.sender}</b>:{" "}
+                  {autoTranslate && translatedMap[n.id] ? (
+                    <>
+                      <span>{translatedMap[n.id]}</span>
+                      <span className="mayura-pill">mayura:v1</span>
+                      {translatedMap[n.id] !== n.text && (
+                        <span className="muted mayura-orig"> ({n.text})</span>
+                      )}
+                    </>
+                  ) : (
+                    n.text
+                  )}
                 </li>
               ))}
             </ul>

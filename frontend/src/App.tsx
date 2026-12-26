@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { playBase64Wav, roastVoice, submitTask, submitVoice, voiceBlobSupported } from "./api";
+import {
+  playBase64Wav,
+  roastVoice,
+  submitTask,
+  submitVoice,
+  translateBatchWithMayura,
+  voiceBlobSupported,
+} from "./api";
 import { AgenticPlanner } from "./components/AgenticPlanner";
 import { BossFightModal } from "./components/BossFight";
 import { BotDrawer } from "./components/BotDrawer";
@@ -93,6 +100,7 @@ import {
   type Card,
   type Character,
   type CoopRoomResponse,
+  type PrismJudgeResponse,
   type Progress,
   type TaskResponse,
   type Tier,
@@ -392,6 +400,7 @@ export default function App() {
   const [preflightItems, setPreflightItems] = useState<PreflightItem[]>(() =>
     DEFAULT_PREFLIGHT_ITEMS.map((i) => ({ ...i })),
   );
+  const [translatingPlan, setTranslatingPlan] = useState(false);
   const [recording, setRecording] = useState(false);
   const [playing, setPlaying] = useState(false);
 
@@ -1135,14 +1144,87 @@ export default function App() {
     if (started) goToFocus("timer");
   }
 
-  function handleTeachBackPass() {
+  function handleTeachBackPass(prism?: PrismJudgeResponse) {
     if (teachBackPassedRef.current) return;
     teachBackPassedRef.current = true;
     const at = Date.now();
     setTeachBackPassed(true);
     applyMomentum("teach_back_pass", "Teach Back passed", at);
     awardDrop("teach_back_pass", `teachback:${planAt || at}`, { at });
-    logTranscript("bot_reply", "Teach Back passed — you actually understood it. +10 momentum.", at);
+    const prismNote = prism
+      ? ` (Sarvam Prism: ${prism.mastery_pct}% mastery · ${prism.card_boost.replace("_", " ")})`
+      : "";
+    logTranscript("bot_reply", `Teach Back passed — you actually understood it.${prismNote} +10 momentum.`, at);
+  }
+
+  async function handleTranslateActivePlan() {
+    if (!result || translatingPlan) return;
+    setTranslatingPlan(true);
+    try {
+      const prepCount = result.prep_items?.length ?? 0;
+      const stepCount = result.steps.length;
+      const batch = [
+        result.roast,
+        result.first_step_done,
+        ...(result.prep_items ?? []),
+        ...result.steps,
+      ];
+      const res = await translateBatchWithMayura({
+        texts: batch,
+        target_language: language,
+      });
+      const out = res.translations;
+      const nextRoast = out[0] ?? result.roast;
+      const nextFirst = out[1] ?? result.first_step_done;
+      const nextPrep = prepCount > 0 ? out.slice(2, 2 + prepCount) : result.prep_items;
+      const nextSteps = out.slice(2 + prepCount, 2 + prepCount + stepCount);
+      setResult((prev) =>
+        prev
+          ? {
+              ...prev,
+              roast: nextRoast,
+              first_step_done: nextFirst,
+              prep_items: nextPrep,
+              steps: nextSteps.length ? nextSteps : prev.steps,
+              language,
+              source: `${prev.source} + mayura:v1`,
+            }
+          : prev,
+      );
+      showPlainToast(`Plan translated → ${LANGUAGE_NAME[language]} via Sarvam Mayura!`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Mayura translation failed.");
+    } finally {
+      setTranslatingPlan(false);
+    }
+  }
+
+  function handleLaunchDictateChecklist(title: string, steps: string[]) {
+    const now = Date.now();
+    const cleanSteps = steps.length ? steps : [title];
+    const nextResult: TaskResponse = {
+      roast: "Sarvam Dictate stripped the filler words. Zero excuses — hit step 1 right now.",
+      steps: cleanSteps,
+      first_step_done: cleanSteps[0],
+      task_type: "dictate",
+      bot_state: stateLabel,
+      bot_tier: tier,
+      score,
+      source: "sarvam-dictate",
+      language,
+      plan_title: `Dictated Sprint: ${title.slice(0, 48)}`,
+    };
+    setActiveTask(title);
+    setTaskInput(title);
+    setResult(nextResult);
+    setChecked(cleanSteps.map(() => false));
+    setPrepChecked([]);
+    setPlanAt(now);
+    setTeachBackPassed(false);
+    teachBackPassedRef.current = false;
+    setTab("lockin");
+    logTranscript("system", `Loaded ${cleanSteps.length} steps from Sarvam Dictate into Lock In.`, now);
+    showPlainToast(`Dictate checklist (${cleanSteps.length} steps) loaded into Lock In!`);
   }
 
   function handleBossFightComplete(answer: string) {
@@ -1375,9 +1457,20 @@ export default function App() {
             <section className="panel result-panel">
               <div className="result-head">
                 <h2 className="section-title">{result.plan_title ? result.plan_title.toUpperCase() : "YOUR LOCK IN PLAN"}</h2>
-                <button className="voice-btn" onClick={() => void playCoach()} disabled={playing} type="button">
-                  {playing ? "🔊 Playing…" : "▶ Play roast voice"}
-                </button>
+                <div className="result-head-actions">
+                  <button
+                    className="btn btn-ghost mayura-plan-btn"
+                    onClick={() => void handleTranslateActivePlan()}
+                    disabled={translatingPlan}
+                    type="button"
+                    data-testid="translate-plan-btn"
+                  >
+                    {translatingPlan ? "🌐 Translating…" : `🌐 ${LANGUAGE_NAME[language]}`}
+                  </button>
+                  <button className="voice-btn" onClick={() => void playCoach()} disabled={playing} type="button">
+                    {playing ? "🔊 Playing…" : "▶ Play roast voice"}
+                  </button>
+                </div>
               </div>
 
               {result.prep_items && result.prep_items.length > 0 && (
@@ -1589,6 +1682,7 @@ export default function App() {
           memberId={coopMemberId}
           initialRoomCode={url.roomCode}
           character={character}
+          language={language}
           tier={tier}
           score={score}
           activeTask={activeTask}
@@ -1619,6 +1713,7 @@ export default function App() {
           botState={stateLabel}
           activeTask={activeTask}
           onSendTaskToLockIn={handleSendDocTaskToLockIn}
+          onLaunchChecklist={handleLaunchDictateChecklist}
           onToast={showPlainToast}
         />
       )}
@@ -1853,6 +1948,7 @@ export default function App() {
         copy={checkinCopyForLang.teachBack}
         task={activeTask}
         steps={result?.steps ?? []}
+        language={language}
         passed={teachBackPassed}
         onPass={handleTeachBackPass}
         onClose={() => setTeachBackOpen(false)}

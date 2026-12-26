@@ -132,3 +132,47 @@ test("sarvam labs document ai and voice agent skeletons work end-to-end", async 
   await page.getByTestId("doc-ai-send-task").click();
   await expect(page.getByTestId("task-input")).toHaveValue(/Study RAG Embeddings Notes/);
 });
+
+test("sarvam prism teach back, mayura translation, and dictate brain-dump to checklist", async ({ page }) => {
+  await mockApi(page);
+
+  // 1) Sarvam Dictate in Labs -> clean brain-dump -> load checklist into Lock In
+  await page.goto("/?tab=labs");
+  await expect(page.getByTestId("dictate-panel")).toBeVisible();
+  await page.getByTestId("dictate-run").click();
+  await expect(page.getByTestId("dictate-output")).toContainText("Cleaned Brain-Dump Notes");
+
+  // Also verify Mayura 1-click Doc AI translation
+  await page.getByTestId("doc-ai-run").click();
+  await page.getByTestId("doc-ai-translate").click();
+  await expect(page.getByTestId("doc-ai-translated")).toContainText("[Mayura");
+
+  // Load Dictate checklist into Lock In
+  await page.getByTestId("dictate-launch-checklist").click();
+  await expect(page.locator(".result-panel")).toBeVisible();
+  await expect(page.locator(".steps li")).toHaveCount(2);
+
+  // 2) Mayura 1-click Plan Translate on active plan
+  await page.getByTestId("translate-plan-btn").click();
+  await expect(page.locator(".steps li").first()).toContainText("[Mayura");
+
+  // 3) Sarvam Prism Teach Back probability meter & Epic Boost
+  await page.getByTestId("open-teachback").click();
+  await page.getByLabel("Your explanation in your own words").fill(
+    "BCNF removes transitive and partial dependencies so every determinant in a relational table is a candidate key.",
+  );
+  await page.locator('[data-testid="teachback-dialog"] button[type="submit"]').click();
+  await expect(page.getByTestId("prism-meter")).toContainText("sarvam-prism");
+  await expect(page.getByTestId("prism-meter")).toContainText("89%");
+  await expect(page.getByTestId("prism-meter")).toContainText("EPIC RARITY BOOST");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+
+  // Dismiss the card drop pack triggered by passing Teach Back
+  await page.getByRole("button", { name: "Later", exact: true }).click();
+
+  // 4) Mayura real-time Squad nudge translation
+  await page.getByRole("tab", { name: /Squad/ }).click();
+  await page.getByTestId("coop-create-btn").click();
+  await page.getByTestId("coop-translate-toggle").click();
+  await expect(page.getByTestId("coop-nudge-feed")).toContainText("mayura:v1");
+});

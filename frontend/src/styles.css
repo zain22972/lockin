@@ -6051,3 +6051,145 @@ body {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* ======================================================================
+   PART 9 — Sarvam Prism, Mayura Translate & Sarvam Dictate UI
+   ====================================================================== */
+
+.result-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mayura-plan-btn,
+.mayura-toggle-btn {
+  padding: 6px 11px;
+  font-size: 12px;
+}
+
+.mayura-pill {
+  display: inline-block;
+  margin-left: 6px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  background: rgba(53, 224, 255, 0.16);
+  border: 1px solid rgba(53, 224, 255, 0.45);
+  color: var(--cyan);
+  vertical-align: middle;
+}
+
+.mayura-orig {
+  font-size: 11px;
+}
+
+.mayura-doc-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(53, 224, 255, 0.08);
+  border: 1.5px dashed rgba(53, 224, 255, 0.45);
+}
+
+.badge-lime {
+  background: var(--neon);
+  color: #101400;
+}
+
+.dictate-textarea {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  background: #0a0a16;
+  color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.prism-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 13, 32, 0.9);
+  border: 2px solid rgba(212, 255, 63, 0.45);
+  box-shadow: 3px 3px 0 #000;
+}
+
+.prism-meter-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.prism-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--cyan);
+}
+
+.prism-boost-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1.5px solid #000;
+}
+
+.prism-boost-pill.boost-epic_boost {
+  background: var(--gold);
+  color: #241800;
+}
+
+.prism-boost-pill.boost-rare_boost {
+  background: var(--cyan);
+  color: #031924;
+}
+
+.prism-boost-pill.boost-standard {
+  background: var(--panel-2);
+  color: var(--muted);
+}
+
+.prism-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.prism-stat {
+  background: rgba(0, 0, 0, 0.42);
+  border-radius: 8px;
+  padding: 5px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.prism-stat span {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.prism-stat strong {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--neon);
+}

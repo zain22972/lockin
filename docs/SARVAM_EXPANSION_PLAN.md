@@ -1,7 +1,7 @@
 # LOCK IN — Multi-Product "Build with Sarvam" Expansion Plan
 
 > Hackathon scoring bonus: *"Every project needs at least one Sarvam AI product. Mix a few for more points."*
-> LOCK IN already integrates **5 of 11** Sarvam AI products (Sarvam 105B, Saaras, Bulbul, Document AI, and Voice Agents) across **7 Indian languages** (Hyderabadi, Hinglish, Hindi, English, Kannada, Malayalam, and Telugu). Below is the engineering plan to wire the remaining **6 Sarvam AI products** in prioritized phases for maximum judge impact and zero wasted credits.
+> LOCK IN now integrates **8 of 11** Sarvam AI products live + mock-ready (Sarvam 105B, Saaras, Bulbul, Document AI, Voice Agents, **Sarvam Prism**, **Mayura Translate**, and **Sarvam Dictate**) across **7 Indian languages** (Hyderabadi, Hinglish, Hindi, English, Kannada, Malayalam, and Telugu). Below is the live coverage matrix and the remaining Phase 2/3 roadmap.
 
 ---
 
@@ -14,9 +14,9 @@
 | 3 | **Bulbul** | ✅ Live + Mock | `bulbul:v4-flash` (`hi-IN`, `en-IN`, `kn-IN`, `ml-IN`, `te-IN`) | Persona-matched coach voice playback (Male & Female bots) |
 | 4 | **Document AI** | ✅ Live + Local Extract | `sarvam-vision-v1` (`POST /doc-ai/v1/job/parse`) | Upload PDF/DOCX/MD/TXT/images → structured blocks → 1-click Lock In task |
 | 5 | **Voice Agents (Samvaad)** | ✅ Blueprint + Session Skeleton | `AsyncSamvaadAgent` (`apps.sarvam.ai`) | Live accountability check-in call blueprint & session config |
-| 6 | **Sarvam Prism** | 🔜 Phase 1 (Next) | `sarvam-prism` (`POST /v2/systemone`) | Calibrated probability grading for Teach Back, Excuse Detector & Card-Rarity boost |
-| 7 | **Mayura / Sarvam Translate** | 🔜 Phase 1 (Next) | `mayura:v1` / `sarvam-translate:v1` + Doc Translation | 1-click 7-language translation for Plans, Checklists, Notes & Co-op Squad nudges |
-| 8 | **Dictate** | 🔜 Phase 2 | Sarvam Dictate API | Long-form spoken study brain-dump → clean Markdown notes → Lock In sprint |
+| 6 | **Sarvam Prism** | ✅ Live + Mock | `sarvam-prism` (`POST /v2/systemone`, `POST /prism/judge`) | Calibrated probability grading for Teach Back, Excuse Detector & Card-Rarity boost |
+| 7 | **Mayura / Sarvam Translate** | ✅ Live + Mock | `mayura:v1` (`POST /translate`, `POST /translate/batch`) | 1-click 7-language translation for Plans, Document AI notes & Co-op Squad nudges |
+| 8 | **Dictate** | ✅ Live + Mock | `dictate-v1` (`POST /v2/dictate`, `POST /dictate/clean`) | Spoken lecture/kitchen brain-dump → filler-free Markdown notes & 1-click Lock In checklist |
 | 9 | **Token Factory** | 🔜 Phase 2 | `POST /v2/chat/completions` (`DeepSeek`, `Qwen`, `Kimi`, `Gemma`, `GLM`) | Heavy-reasoning model router for **Boss Fight Revision** (coding/math/STEM) |
 | 10 | **Content Studio** | 🔜 Phase 3 | Instant Voice Cloning (`voice_id`) & Dubbing API | Clone a friend/mentor's voice (with consent) to roast you + dubbed streak recap reels |
 | 11 | **Cowork** | 🔜 Phase 3 | Sarvam Cowork Agents | Autonomous background study/work scheduler turning syllabi into daily Lock In packs |

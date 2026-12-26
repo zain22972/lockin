@@ -274,5 +274,91 @@ export async function mockApi(page: Page, plan: Partial<MockPlan> = {}): Promise
     return json(route, coopRoomSnapshot());
   });
 
+  await page.route("**/prism/judge**", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    const body = (route.request().postDataJSON() ?? {}) as {
+      task?: string;
+      steps?: string[];
+      user_text?: string;
+      language?: string;
+    };
+    const txt = (body.user_text ?? "").trim();
+    const words = txt.split(/\s+/).filter(Boolean).length;
+    const isExcuse = /later|tomorrow|tired|reels/i.test(txt);
+    const refTokens = new Set(
+      `${body.task ?? ""} ${(body.steps ?? []).join(" ")}`
+        .toLowerCase()
+        .match(/[a-z]{4,}/g) ?? [],
+    );
+    const userTokens = txt.toLowerCase().match(/[a-z]{4,}/g) ?? [];
+    const hasOverlap = refTokens.size === 0 || userTokens.some((t) => refTokens.has(t));
+    const passed = words >= 8 && hasOverlap && !isExcuse;
+    return json(route, {
+      model: "sarvam-prism",
+      endpoint: "https://api.sarvam.ai/v2/systemone",
+      language: body.language ?? "english",
+      mode: "teach_back",
+      pass_teach_back: passed,
+      mastery_prob: passed ? 0.89 : 0.25,
+      mastery_pct: passed ? 89 : 25,
+      excuse_prob: isExcuse ? 0.84 : 0.08,
+      excuse_detected: isExcuse,
+      card_boost: passed ? "epic_boost" : "standard",
+      boost_probabilities: passed
+        ? { standard: 0.08, rare_boost: 0.24, epic_boost: 0.68 }
+        : { standard: 0.8, rare_boost: 0.15, epic_boost: 0.05 },
+      reason: passed
+        ? "Feynman-level clarity (89% mastery)! Sarvam Prism armed an Epic Card-Rarity Boost."
+        : "Connect it to the task — explain the actual concept in 2+ real sentences.",
+      source: "mock",
+    });
+  });
+
+  await page.route("**/translate/batch**", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    const body = (route.request().postDataJSON() ?? {}) as { texts?: string[]; target_language?: string };
+    const lang = body.target_language ?? "kannada";
+    return json(route, {
+      translations: (body.texts ?? []).map((t) => `[Mayura ${lang}] ${t}`),
+      target_language: lang,
+      target_language_code: lang === "kannada" ? "kn-IN" : "en-IN",
+      model: "mayura:v1",
+      endpoint: "https://api.sarvam.ai/translate",
+      source: "mock",
+    });
+  });
+
+  await page.route("**/translate", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    const body = (route.request().postDataJSON() ?? {}) as { text?: string; target_language?: string };
+    const lang = body.target_language ?? "kannada";
+    return json(route, {
+      translated_text: `[Mayura ${lang}] ${body.text ?? ""}`,
+      source_language_code: "auto",
+      target_language_code: lang === "kannada" ? "kn-IN" : "en-IN",
+      target_language: lang,
+      model: "mayura:v1",
+      endpoint: "https://api.sarvam.ai/translate",
+      source: "mock",
+    });
+  });
+
+  await page.route("**/dictate/clean**", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    return json(route, {
+      model: "dictate-v1",
+      endpoint: "https://api.sarvam.ai/v2/dictate",
+      language: "english",
+      language_code: "en-IN",
+      transcript: "Um revise BCNF and practice 5 SQL join queries",
+      clean_markdown: "## Cleaned Brain-Dump Notes\n\n- Revise BCNF normalization.\n- Practice 5 SQL join queries.",
+      checklist_steps: ["Revise BCNF normalization", "Practice 5 SQL join queries"],
+      suggested_task: "Revise BCNF normalization",
+      corrections: [{ heard: "Um", wrote: "(removed filler)", source: "style_rules" }],
+      degraded: null,
+      source: "mock",
+    });
+  });
+
   return calls;
 }

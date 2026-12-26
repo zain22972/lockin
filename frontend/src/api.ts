@@ -5,12 +5,16 @@ import type {
   AgentStatusResponse,
   Character,
   CoopRoomResponse,
+  DictateCleanResponse,
   DocAiContentType,
   DocAiOutputFormat,
   DocAiParseResponse,
   DocAiResultsResponse,
   DocAiStatusResponse,
   Language,
+  MayuraTranslateBatchResponse,
+  MayuraTranslateResponse,
+  PrismJudgeResponse,
   RoastTier,
   RoastVoiceResponse,
   TaskRequest,
@@ -381,6 +385,72 @@ export function sendCoopNudge(
 export function addCoopDemoBuddy(code: string): Promise<CoopRoomResponse> {
   return request<CoopRoomResponse>(`/coop/rooms/${encodeURIComponent(code)}/demo-buddy`, {
     method: "POST",
+  });
+}
+
+/* ----------------- Sarvam Prism, Mayura Translate & Sarvam Dictate ----------------- */
+
+export function judgeWithPrism(payload: {
+  task: string;
+  steps?: string[];
+  user_text: string;
+  language: Language;
+  mode?: "teach_back" | "excuse";
+}): Promise<PrismJudgeResponse> {
+  return request<PrismJudgeResponse>("/prism/judge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function translateWithMayura(payload: {
+  text: string;
+  target_language: Language;
+  source_language?: string;
+  mode?: "formal" | "modern-colloquial" | "classic-colloquial" | "code-mixed";
+}): Promise<MayuraTranslateResponse> {
+  return request<MayuraTranslateResponse>("/translate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function translateBatchWithMayura(payload: {
+  texts: string[];
+  target_language: Language;
+  source_language?: string;
+  mode?: "formal" | "modern-colloquial" | "classic-colloquial" | "code-mixed";
+}): Promise<MayuraTranslateBatchResponse> {
+  return request<MayuraTranslateBatchResponse>("/translate/batch", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function cleanWithDictate(opts: {
+  file?: File | Blob | null;
+  filename?: string;
+  rawText?: string;
+  language: Language;
+  styleRules?: string;
+}): Promise<DictateCleanResponse> {
+  const form = new FormData();
+  if (opts.file) {
+    form.append("file", opts.file, opts.filename || "brain-dump.webm");
+  }
+  if (opts.rawText) {
+    form.append("raw_text", opts.rawText);
+  }
+  form.append("language", opts.language);
+  if (opts.styleRules) {
+    form.append("style_rules", opts.styleRules);
+  }
+  return request<DictateCleanResponse>("/dictate/clean", {
+    method: "POST",
+    body: form,
   });
 }
 
