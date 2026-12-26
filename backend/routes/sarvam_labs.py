@@ -26,6 +26,9 @@ from backend.services.sarvam_doc_ai import (
     get_job_status,
     submit_parse_job,
 )
+from backend.services.sarvam_dictate import dictate_brain_dump
+from backend.services.sarvam_prism import judge_with_prism
+from backend.services.sarvam_translate import translate_batch, translate_text
 
 router = APIRouter(tags=["sarvam-labs-skeleton"])
 
@@ -97,6 +100,28 @@ class AgentPlanRequest(BaseModel):
     language: Language = "hyderabadi"
     roast_tier: RoastTier = "clean"
     bot_state: str = Field(default="Performative Bot", max_length=64)
+
+
+class PrismJudgeRequest(BaseModel):
+    task: str = Field(default="", max_length=300)
+    steps: List[str] = Field(default_factory=list)
+    user_text: str = Field(min_length=1, max_length=1000)
+    language: Language = "hyderabadi"
+    mode: Literal["teach_back", "excuse"] = "teach_back"
+
+
+class TranslateRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    target_language: Language = "english"
+    source_language: str = "auto"
+    mode: Literal["formal", "modern-colloquial", "classic-colloquial", "code-mixed"] = "modern-colloquial"
+
+
+class TranslateBatchRequest(BaseModel):
+    texts: List[str] = Field(min_length=1, max_length=15)
+    target_language: Language = "english"
+    source_language: str = "auto"
+    mode: Literal["formal", "modern-colloquial", "classic-colloquial", "code-mixed"] = "modern-colloquial"
 
 
 @router.post("/doc-ai/parse", response_model=DocAiParseResponse)
@@ -212,4 +237,65 @@ def agent_plan_stream(payload: AgentPlanRequest) -> StreamingResponse:
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/prism/judge")
+def prism_judge(payload: PrismJudgeRequest) -> dict:
+    """Run Sarvam Prism calibrated probability judgment for Teach Back, Excuses & Card-Rarity Boost."""
+    return judge_with_prism(
+        task=payload.task,
+        steps=payload.steps,
+        user_text=payload.user_text,
+        language=payload.language,
+        mode=payload.mode,
+    )
+
+
+@router.post("/translate")
+def mayura_translate(payload: TranslateRequest) -> dict:
+    """Translate text between LOCK IN's 7 Indian languages using Sarvam Mayura (mayura:v1)."""
+    return translate_text(
+        text=payload.text,
+        target_language=payload.target_language,
+        source_language=payload.source_language,
+        mode=payload.mode,
+    )
+
+
+@router.post("/translate/batch")
+def mayura_translate_batch(payload: TranslateBatchRequest) -> dict:
+    """Batch-translate active plan steps, prep checklists, or Co-op nudges via Mayura."""
+    return translate_batch(
+        texts=payload.texts,
+        target_language=payload.target_language,
+        source_language=payload.source_language,
+        mode=payload.mode,
+    )
+
+
+@router.post("/dictate/clean")
+def dictate_clean(
+    file: Optional[UploadFile] = File(default=None),
+    raw_text: str = Form(default=""),
+    language: Language = Form(default="hyderabadi"),
+    style_rules: str = Form(default=""),
+) -> dict:
+    """Clean a spoken audio clip or raw brain-dump into Markdown notes & Lock In checklist via Sarvam Dictate."""
+    audio_bytes: Optional[bytes] = None
+    filename: Optional[str] = None
+    content_type: Optional[str] = None
+    if file is not None:
+        audio_bytes = file.file.read(MAX_UPLOAD_BYTES + 1)
+        if len(audio_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Audio clip exceeds 15 MB limit.")
+        filename = file.filename
+        content_type = file.content_type
+    return dictate_brain_dump(
+        audio_bytes=audio_bytes,
+        filename=filename,
+        content_type=content_type,
+        raw_text=raw_text,
+        language=language,
+        style_rules=style_rules or None,
     )

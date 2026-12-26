@@ -241,3 +241,82 @@ def test_south_indian_languages_agent_plan_and_blueprint(monkeypatch):
         assert data["recommended_timer_minutes"] == 25
         assert len(data["steps"]) == 3
         assert len(data["agent_reply"]) > 10
+
+
+def test_prism_judge_teach_back_and_excuse_detection(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_SARVAM", "true")
+
+    strong = client.post(
+        "/prism/judge",
+        json={
+            "task": "Study RAG embeddings",
+            "steps": ["Read embedding docs", "Write vector similarity notes"],
+            "user_text": "RAG embeddings convert text chunks into dense vectors so cosine similarity retrieves relevant context before the LLM generates an answer.",
+            "language": "english",
+            "mode": "teach_back",
+        },
+    )
+    assert strong.status_code == 200
+    s_data = strong.json()
+    assert s_data["model"] == "sarvam-prism"
+    assert s_data["pass_teach_back"] is True
+    assert s_data["mastery_pct"] >= 62
+    assert s_data["card_boost"] in ("rare_boost", "epic_boost")
+
+    excuse = client.post(
+        "/prism/judge",
+        json={
+            "task": "Study RAG embeddings",
+            "steps": [],
+            "user_text": "I am tired, maybe tomorrow after scrolling reels",
+            "language": "english",
+            "mode": "teach_back",
+        },
+    )
+    assert excuse.status_code == 200
+    e_data = excuse.json()
+    assert e_data["excuse_detected"] is True
+    assert e_data["pass_teach_back"] is False
+
+
+def test_mayura_translate_single_and_batch(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_SARVAM", "true")
+
+    single = client.post(
+        "/translate",
+        json={"text": "Lock in! 🔒", "target_language": "kannada"},
+    )
+    assert single.status_code == 200
+    s = single.json()
+    assert s["model"] == "mayura:v1"
+    assert s["target_language_code"] == "kn-IN"
+    assert "ಲಾಕ್ ಇನ್" in s["translated_text"]
+
+    batch = client.post(
+        "/translate/batch",
+        json={"texts": ["Lock in! 🔒", "We're actually cooking 🔥"], "target_language": "telugu"},
+    )
+    assert batch.status_code == 200
+    b = batch.json()
+    assert b["target_language_code"] == "te-IN"
+    assert len(b["translations"]) == 2
+    assert "లాక్ ఇన్" in b["translations"][0]
+
+
+def test_sarvam_dictate_cleans_brain_dump_to_markdown_and_checklist(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_SARVAM", "true")
+
+    resp = client.post(
+        "/dictate/clean",
+        data={
+            "raw_text": "Um okay so basically revise BCNF normalization and uh practice 5 SQL join queries and also finish project README",
+            "language": "english",
+        },
+    )
+    assert resp.status_code == 200
+    d = resp.json()
+    assert d["endpoint"] == "https://api.sarvam.ai/v2/dictate"
+    assert "## Cleaned Brain-Dump Notes" in d["clean_markdown"]
+    assert "basically" not in d["clean_markdown"].lower()
+    assert len(d["checklist_steps"]) >= 2
+    assert len(d["corrections"]) >= 1
