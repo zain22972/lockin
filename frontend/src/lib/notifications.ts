@@ -564,18 +564,25 @@ export function saveReminderHistory(history: readonly number[]): void {
 
 /* --------------------------- browser adapters ---------------------------- */
 
+function nativeNotifications(): typeof Notification | null {
+  if (typeof window === "undefined") return null;
+  const N = (window as unknown as { Notification?: typeof Notification }).Notification;
+  return N && typeof N.requestPermission === "function" ? N : null;
+}
+
 export function browserNotificationPermission(): NotificationSupport {
-  if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
-  return Notification.permission;
+  const N = nativeNotifications();
+  return N ? N.permission : "unsupported";
 }
 
 /** Call this synchronously from a click handler so browsers allow the prompt. */
 export async function requestBrowserNotificationPermission(): Promise<NotificationSupport> {
-  if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
+  const N = nativeNotifications();
+  if (!N) return "unsupported";
   try {
-    return await Notification.requestPermission();
+    return await N.requestPermission();
   } catch {
-    return Notification.permission;
+    return N.permission;
   }
 }
 
@@ -584,9 +591,10 @@ export async function requestBrowserNotificationPermission(): Promise<Notificati
  * `onClick` runs after focusing the tab — used for deep-linking to the task or Teach Back.
  */
 export function showBrowserReminder(reminder: Pick<Reminder, "title" | "body">, onClick?: () => void): boolean {
-  if (browserNotificationPermission() !== "granted") return false;
+  const Native = nativeNotifications();
+  if (!Native || Native.permission !== "granted") return false;
   try {
-    const notification = new Notification(reminder.title, {
+    const notification = new Native(reminder.title, {
       body: reminder.body,
       tag: "lockin-roast",
       icon: "/notify-icon.svg",

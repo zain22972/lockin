@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { alertFallbackInfo } from "../lib/mobile-alerts";
 import {
   AUTO_RULES,
   FREQUENCY_CAP,
@@ -42,7 +43,8 @@ const PERMISSION_NOTE: Record<NotificationSupport, string> = {
   granted: "Desktop alerts + in-app toasts are on. This runs while the tab is open (no push server yet).",
   denied:
     "Browser alerts are blocked. In-app toasts and auto reminders still work here — unblock this site in browser settings for desktop pings.",
-  unsupported: "This browser has no Notification API. In-app toasts and auto reminders still work here.",
+  unsupported:
+    "This browser has no system Notification API (common on phones). LOCK IN falls back to in-tab alerts: toast, vibration, chime and an unread count in the tab title.",
 };
 
 const TONE_DEMOS: Array<{ demo: string; label: string }> = [
@@ -106,6 +108,8 @@ export function RoastCenter({
     onSettingsChange({ ...settings, ...patch });
   }
 
+  const fallback = useMemo(() => alertFallbackInfo(), []);
+
   function permissionButton() {
     if (permission === "default") {
       return (
@@ -129,9 +133,19 @@ export function RoastCenter({
       );
     }
     return (
-      <button className="btn btn-ghost notify-enable-btn" disabled>
-        In-app toasts only
-      </button>
+      <>
+        <button className="btn btn-ghost notify-enable-btn" disabled data-testid="notify-in-tab-btn">
+          🔔 In-app alerts: toast + vibration + chime
+        </button>
+        <div className="notify-fallback" data-testid="notify-fallback-hint" data-kind={fallback.kind}>
+          <strong>{fallback.label}</strong>
+          <ol>
+            {fallback.steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        </div>
+      </>
     );
   }
 
