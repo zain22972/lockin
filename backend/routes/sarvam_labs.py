@@ -53,6 +53,12 @@ class DocAiParseResponse(BaseModel):
     endpoint: str
     source: str
     skeleton: bool = True
+    markdown: str = ""
+    blocks: List[Dict[str, Any]] = Field(default_factory=list)
+    checklist_steps: List[str] = Field(default_factory=list)
+    suggested_task: str = ""
+    pages: int = 1
+    word_count: int = 0
 
 
 class DocAiStatusResponse(BaseModel):
@@ -77,7 +83,10 @@ class DocAiResultsResponse(BaseModel):
     filename: str
     markdown: str
     blocks: List[Dict[str, Any]] = Field(default_factory=list)
+    checklist_steps: List[str] = Field(default_factory=list)
     suggested_task: str
+    pages: int = 1
+    word_count: int = 0
     source: str
     skeleton: bool = True
 
@@ -128,6 +137,7 @@ class TranslateBatchRequest(BaseModel):
 def parse_document(
     file: Optional[UploadFile] = File(default=None),
     sample_name: str = Form(default="RAG_Embeddings_Notes.pdf"),
+    pasted_text: str = Form(default=""),
     language: str = Form(default="en-IN"),
     output_format: OutputFormat = Form(default="md"),
     content_type: ContentType = Form(default="mixed"),
@@ -153,6 +163,7 @@ def parse_document(
     return submit_parse_job(
         raw,
         filename=filename,
+        pasted_text=pasted_text,
         language=language,
         output_format=output_format,
         content_type=content_type,

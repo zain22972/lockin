@@ -320,3 +320,29 @@ def test_sarvam_dictate_cleans_brain_dump_to_markdown_and_checklist(monkeypatch)
     assert "basically" not in d["clean_markdown"].lower()
     assert len(d["checklist_steps"]) >= 2
     assert len(d["corrections"]) >= 1
+
+
+def test_doc_ai_real_file_upload_and_pasted_text_return_inline_content(monkeypatch):
+    monkeypatch.setenv("USE_MOCK_SARVAM", "true")
+
+    content = (
+        "Operating Systems Deadlocks\n"
+        "1. Mutual Exclusion requires at least one non-shareable resource.\n"
+        "2. Hold and Wait occurs when a process holds one resource while waiting for another.\n"
+        "3. Circular Wait forms a closed chain of waiting processes.\n"
+    ).encode("utf-8")
+
+    resp = client.post(
+        "/doc-ai/parse",
+        files={"file": ("OS_Deadlocks.txt", content, "text/plain")},
+        data={"language": "en-IN", "output_format": "md", "content_type": "printed"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["source"] == "local-extract"
+    assert data["skeleton"] is False
+    assert "Operating Systems Deadlocks" in data["markdown"]
+    assert "Circular Wait" in data["markdown"]
+    assert len(data["blocks"]) >= 4
+    assert len(data["checklist_steps"]) >= 3
+    assert data["word_count"] > 15

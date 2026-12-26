@@ -5,4 +5,5 @@ pydantic
 httpx
 python-dotenv
 python-multipart
+pypdf
 pytest
