@@ -43,6 +43,12 @@ export async function mockApi(page: Page, plan: Partial<MockPlan> = {}): Promise
   const json = (route: Route, body: unknown) =>
     route.fulfill({ status: 200, headers: CORS, contentType: "application/json", body: JSON.stringify(body) });
 
+  // Honest backend mode probe used by the top-bar ModeBadge (demo mode in tests).
+  await page.route("**/status", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    return json(route, { mode: "mock", label: "Demo mode · mock data", byok: false, server_live: false });
+  });
+
   await page.route("**/task", async (route) => {
     const req = route.request();
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
@@ -317,6 +323,7 @@ export async function mockApi(page: Page, plan: Partial<MockPlan> = {}): Promise
   await page.route("**/translate/batch**", async (route) => {
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
     const body = (route.request().postDataJSON() ?? {}) as { texts?: string[]; target_language?: string };
+    calls.push({ path: "translate/batch", body: body as Record<string, unknown> });
     const lang = body.target_language ?? "kannada";
     return json(route, {
       translations: (body.texts ?? []).map((t) => `[Mayura ${lang}] ${t}`),
