@@ -1735,6 +1735,7 @@ export default function App() {
             </div>
           )}
 
+          <div className="lockin-main">
           <section className={`stage tier-${tier} char-${character}`} data-testid="stage">
             <div className="state-badge">
               <span className={`tier-dot tier-dot-${tier}`} />
@@ -1768,6 +1769,9 @@ export default function App() {
               </div>
             )}
           </section>
+          </div>
+
+          <div className="lockin-side">
 
           {result && !loading && (
             <section className="panel result-panel">
@@ -2005,6 +2009,7 @@ export default function App() {
           />
 
           <TranscriptPanel entries={transcript} />
+          </div>
         </div>
       )}
 

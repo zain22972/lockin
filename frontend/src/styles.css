@@ -7266,9 +7266,14 @@ body {
   color: #ffcf4a;
 }
 
-/* ---------- PART 17: mobile Lock In order (task composer right under the character) ---------- */
+/* ---------- PART 17: Lock In layout (mobile: composer right under character; desktop: two columns) ---------- */
 .lockin-stack {
-  display: contents; /* desktop: unchanged single column flow */
+  display: contents; /* mobile/tablet default: unchanged single column flow */
+}
+
+.lockin-main,
+.lockin-side {
+  display: contents;
 }
 
 @media (max-width: 760px) {
@@ -7277,35 +7282,97 @@ body {
     flex-direction: column;
     gap: 12px;
   }
-  .lockin-stack > .challenge-banner,
-  .lockin-stack > .coop-banner-mini {
-    order: 0;
-  }
-  .lockin-stack > .stage {
+  .lockin-stack > .lockin-main > .stage {
     order: 1;
+    padding-top: 12px;
     padding-bottom: 18px;
   }
-  .lockin-stack > .composer-wrap {
+  .lockin-stack > .lockin-main > .stage .mascot-wrap {
+    width: min(200px, 56vw);
+  }
+  .lockin-side {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
     order: 2;
   }
-  .lockin-stack > .result-panel {
-    order: 3;
-  }
-  .lockin-stack > .checklist-panel {
-    order: 4;
-  }
-  .lockin-stack > #focus-timer {
-    order: 5;
-  }
-  .lockin-stack > .agentic-panel {
-    order: 6;
-  }
-  .lockin-stack > .transcript {
-    order: 7;
-  }
-  /* pull the composer up so it visually connects to the character card */
-  .lockin-stack > .stage + .composer-wrap {
+  /* composer first in the side column = directly under the character card */
+  .lockin-side > .composer-wrap {
+    order: -1;
     margin-top: -6px;
+  }
+}
+
+/* Desktop: wide, bright, two-column workspace (stage left, everything else right) */
+@media (min-width: 1100px) {
+  :root {
+    --panel: #171730;
+    --panel-2: #23234a;
+    --muted: #b9b9e2;
+    --text: #fbfbff;
+  }
+
+  body {
+    background-image:
+      radial-gradient(ellipse 60% 45% at 50% -5%, rgba(212, 255, 63, 0.22), transparent 70%),
+      radial-gradient(ellipse 45% 35% at 100% 25%, rgba(255, 63, 164, 0.18), transparent 70%),
+      radial-gradient(ellipse 45% 35% at 0% 65%, rgba(53, 224, 255, 0.16), transparent 70%),
+      linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  }
+
+  .app {
+    max-width: 1200px;
+    padding: 18px 28px 64px;
+    gap: 16px;
+  }
+
+  .lockin-stack {
+    display: grid;
+    grid-template-columns: minmax(360px, 440px) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .lockin-stack > .challenge-banner,
+  .lockin-stack > .coop-banner-mini {
+    grid-column: 1 / -1;
+  }
+
+  .lockin-main,
+  .lockin-side {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .lockin-main {
+    grid-column: 1;
+    position: sticky;
+    top: calc(var(--topbar-h, 80px) + 76px);
+  }
+
+  .lockin-side {
+    grid-column: 2;
+  }
+
+  /* composer sits at the top of the right column, level with the character */
+  .lockin-side > .composer-wrap {
+    order: -1;
+  }
+
+  .lockin-main > .stage {
+    padding: 18px 18px 20px;
+    box-shadow: 6px 6px 0 #000, 0 0 80px rgba(212, 255, 63, 0.22), 0 0 40px rgba(255, 63, 164, 0.18);
+  }
+
+  .lockin-main > .stage .mascot-wrap {
+    width: min(300px, 100%);
+  }
+
+  .composer-cta {
+    box-shadow: 4px 4px 0 #000, 0 0 0 2px rgba(214, 255, 60, 0.7), 0 0 36px rgba(214, 255, 60, 0.5);
   }
 }
 
@@ -7370,15 +7437,5 @@ body {
   .composer-cta,
   .composer-cta-hint {
     animation: none;
-  }
-}
-
-/* Phones: slightly smaller mascot on Lock In so the highlighted composer fits the first screen */
-@media (max-width: 760px) {
-  .lockin-stack > .stage .mascot-wrap {
-    width: min(200px, 56vw);
-  }
-  .lockin-stack > .stage {
-    padding-top: 12px;
   }
 }
