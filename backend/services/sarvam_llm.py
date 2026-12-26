@@ -36,6 +36,31 @@ TELUGU_RE = re.compile(r"[\u0C00-\u0C7F]")
 INDIC_SCRIPT_RE = re.compile(r"[\u0900-\u097F\u0C00-\u0C7F\u0C80-\u0CFF\u0D00-\u0D7F]")
 MIXED_SCRIPT_WORD_RE = re.compile(r"(?:[\u0900-\u097F][A-Za-z]|[A-Za-z][\u0900-\u097F])")
 
+# Female coach: swap male-only salutations for gender-matching ones (applied to live + mock roasts).
+_FEMALE_SALUTATIONS = (
+    (re.compile(r"\bBro(?=[,.…!?']|\s|$)", re.I), "Bestie"),
+    (re.compile(r"\bbro(?=[,.…!?']|\s|$)", re.I), "bestie"),
+    (re.compile(r"\bbhai(?=[,.…!?']|\s|$)", re.I), "behen"),
+    (re.compile(r"\bBhai(?=[,.…!?']|\s|$)", re.I), "Behen"),
+    (re.compile(r"\bdude(?=[,.…!?']|\s|$)", re.I), "girlie"),
+    (re.compile(r"\bमच्चा", re.I), "गर्लీ"),
+    (re.compile(r"ಮಚ್ಚಾ", re.I), "ಗೆಳತಿ"),
+    (re.compile(r"മച്ചാനേ", re.I), "കുട്ടീ"),
+    (re.compile(r"మావా", re.I), "పిల్లా"),
+    (re.compile(r"ಬ್ರೋ", re.I), "ಗೆಳತಿ"),
+    (re.compile(r"బ్రో", re.I), "పిల్లా"),
+)
+
+
+def gendered_roast(text: str, character: str = "male") -> str:
+    """Return `text` with female-appropriate salutations when the female coach is selected."""
+    if character != "female" or not text:
+        return text
+    out = text
+    for pattern, repl in _FEMALE_SALUTATIONS:
+        out = pattern.sub(repl, out)
+    return out
+
 
 def _extract_json(content: str) -> Dict[str, Any]:
     """Parse model JSON even if wrapped in ```json fences or a preamble."""
@@ -634,6 +659,7 @@ def roast_and_plan(
 
     result.update(
         {
+            "roast": gendered_roast(result["roast"], character),
             "first_step_done": first["action"],
             "task_type": first["type"],
             "bot_state": state["state"],

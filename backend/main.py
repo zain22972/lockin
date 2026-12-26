@@ -122,6 +122,20 @@ def health() -> dict:
     }
 
 
+@app.get("/status")
+def status(request: Request) -> dict:
+    """Honest data-source status for UI badges: server key vs BYOK vs mock/demo."""
+    byok = bool((request.headers.get("x-sarvam-api-key") or "").strip())
+    server_live = not is_mock_mode()
+    if byok:
+        mode, label = "byok", "Live · your Sarvam key"
+    elif server_live:
+        mode, label = "live", "Live · Sarvam AI"
+    else:
+        mode, label = "mock", "Demo mode · mock data"
+    return {"mode": mode, "label": label, "byok": byok, "server_live": server_live}
+
+
 @app.post("/task", response_model=TaskResponse)
 def create_task(payload: TaskRequest) -> dict:
     """Delayed task in -> bot-state-aware roast + 3 steps + first action (Sarvam 105B)."""

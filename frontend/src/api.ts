@@ -53,6 +53,53 @@ function authHeaders(existing?: HeadersInit): Headers {
   return h;
 }
 
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+const STATUS_FRIENDLY: Record<number, string> = {
+  400: "That request didn't look right — tweak it and try again.",
+  401: "Sarvam rejected the API key. Double-check it in Customize → Sarvam API Key.",
+  403: "Your Sarvam key can't access this feature. Try another key or use demo mode.",
+  404: "That item no longer exists on the server (it may have restarted).",
+  409: "Someone already got there first — refresh and try again.",
+  422: "Some of that input wasn't valid. Please adjust and retry.",
+  429: "Too many requests — wait a few seconds and try again.",
+  500: "LOCK IN's server hiccuped. Try again in a moment.",
+  502: "LOCK IN's server is waking up. Try again in a few seconds.",
+  503: "LOCK IN's server is busy right now. Try again shortly.",
+  504: "LOCK IN's server took too long. Try again.",
+};
+
+/** Turn any API/network error body into a short human sentence — never raw JSON. */
+export function friendlyErrorText(body: string, status: number): string {
+  let detail = "";
+  try {
+    const parsed = JSON.parse(body) as { detail?: unknown };
+    if (typeof parsed?.detail === "string") detail = parsed.detail;
+    else if (Array.isArray(parsed?.detail) && parsed.detail.length > 0) {
+      const first = parsed.detail[0] as { msg?: string };
+      detail = first?.msg ? `Invalid ${String((first as { loc?: unknown[] }).loc?.slice(-1)?.[0] ?? "field")}: ${first.msg}` : "";
+    }
+  } catch {
+    /* body wasn't JSON (HTML 502 page, plain text) */
+  }
+  detail = detail.replace(/<[^>]+>/g, "").trim();
+  if (detail && !/[{}[\]]/.test(detail) && detail.length <= 140) {
+    return detail.charAt(0).toUpperCase() + detail.slice(1) + (/[.!?]$/.test(detail) ? "" : ".");
+  }
+  return STATUS_FRIENDLY[status] ?? `Something went wrong (error ${status}). Please try again.`;
+}
+
+export async function getStatus(): Promise<{ mode: string; label: string; byok: boolean; server_live: boolean }> {
+  return request("/status", { method: "GET" });
+}
+
 async function request<T>(path: string, init: RequestInit): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -60,13 +107,15 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
     const res = await fetch(`${API}${path}`, { ...init, headers: authHeaders(init.headers), signal: ctrl.signal });
     if (!res.ok) {
       const text = await res.text().catch(() => "");
-      throw new Error(`API ${res.status}: ${text.slice(0, 140) || res.statusText}`);
+      throw new ApiError(friendlyErrorText(text, res.status), res.status);
     }
     return (await res.json()) as T;
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") {
-      // eslint-disable-next-line preserve-caught-error -- Error.cause needs ES2022 lib; tsconfig targets ES2020.
-      throw new Error("Request timed out — is the backend running at " + API + "?");
+      throw new ApiError("LOCK IN's server didn't answer in time. Check your connection and try again.", 0);
+    }
+    if (err instanceof TypeError) {
+      throw new ApiError("Can't reach the LOCK IN server right now. Check your connection and retry.", 0);
     }
     throw err;
   } finally {

@@ -445,3 +445,103 @@ export function clearAll(storage?: StorageLike | null): void {
     /* ignore */
   }
 }
+
+/* ------------------------------ aura / momentum ledger ------------------------------ */
+
+export interface LedgerEntry {
+  id: string;
+  at: number;
+  /** "aura" (+/- aura points) or "momentum" (+/- momentum points). */
+  unit: "aura" | "momentum";
+  amount: number;
+  label: string;
+}
+
+const LEDGER_KEY = "lockin_ledger_v1";
+const LEDGER_CAP = 60;
+
+export function sanitizeLedger(raw: unknown): LedgerEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (e): e is LedgerEntry =>
+        !!e &&
+        typeof e === "object" &&
+        typeof (e as LedgerEntry).id === "string" &&
+        typeof (e as LedgerEntry).at === "number" &&
+        ((e as LedgerEntry).unit === "aura" || (e as LedgerEntry).unit === "momentum") &&
+        typeof (e as LedgerEntry).amount === "number" &&
+        typeof (e as LedgerEntry).label === "string",
+    )
+    .slice(0, LEDGER_CAP);
+}
+
+export function loadLedger(storage: StorageLike | null = defaultStorage()): LedgerEntry[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(LEDGER_KEY);
+    return raw ? sanitizeLedger(JSON.parse(raw)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLedger(entries: readonly LedgerEntry[], storage: StorageLike | null = defaultStorage()): void {
+  if (!storage) return;
+  try {
+    storage.setItem(LEDGER_KEY, JSON.stringify(entries.slice(0, LEDGER_CAP)));
+  } catch {
+    /* storage full / blocked */
+  }
+}
+
+/* ---------- app-level Focus Timer state (survives tab switches + reloads) ---------- */
+const TIMER_KEY = "lockin_timer_v1";
+
+export interface PersistedTimer {
+  phase: "idle" | "running" | "paused" | "completed";
+  durationMs: number;
+  remainingMs: number;
+  endsAt: number | null;
+  pausedAt: number | null;
+  pauses: number;
+}
+
+function sanitizeTimer(raw: unknown): PersistedTimer | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const phases = ["idle", "running", "paused", "completed"] as const;
+  if (!phases.includes(r.phase as PersistedTimer["phase"])) return null;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const durationMs = num(r.durationMs);
+  const remainingMs = num(r.remainingMs);
+  if (!durationMs || durationMs <= 0 || remainingMs === null) return null;
+  return {
+    phase: r.phase as PersistedTimer["phase"],
+    durationMs,
+    remainingMs,
+    endsAt: num(r.endsAt),
+    pausedAt: num(r.pausedAt),
+    pauses: num(r.pauses) ?? 0,
+  };
+}
+
+export function loadTimer(storage: StorageLike | null = defaultStorage()): PersistedTimer | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(TIMER_KEY);
+    return raw ? sanitizeTimer(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveTimer(state: PersistedTimer | null, storage: StorageLike | null = defaultStorage()): void {
+  if (!storage) return;
+  try {
+    if (!state || state.phase === "idle") storage.removeItem(TIMER_KEY);
+    else storage.setItem(TIMER_KEY, JSON.stringify(state));
+  } catch {
+    /* storage blocked */
+  }
+}

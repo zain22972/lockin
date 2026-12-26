@@ -40,6 +40,16 @@ interface Props {
   onPhaseChange?: (phase: TimerPhase) => void;
   /** Optional imperative command from the Agentic Planner to set minutes and immediately start. */
   autoStartCommand?: { seq: number; minutes: number } | null;
+  /** Mirrors phase + remaining time so the app-level mini timer header can show it on other tabs. */
+  onSnapshot?: (snap: { phase: TimerPhase; remainingSec: number; totalSec: number }) => void;
+  /** Remote pause/resume (e.g. from the mini timer header). */
+  command?: { seq: number; kind: "toggle" } | null;
+  /**
+   * Controlled (app-level) timer state. When provided, the App owns the state machine so an
+   * active session survives tab switches and reloads; the component just renders + edits it.
+   */
+  state?: TimerState;
+  onTimerState?: (next: TimerState) => void;
 }
 
 const RING_RADIUS = 54;
@@ -63,14 +73,28 @@ export function FocusTimer({
   onStateChange,
   onPhaseChange,
   autoStartCommand,
+  onSnapshot,
+  command,
+  state: controlledState,
+  onTimerState,
 }: Props) {
-  const [timer, setTimer] = useState<TimerState>(() => createTimer(initialMinutes));
-  const [minutes, setMinutes] = useState(initialMinutes);
+  const [localTimer, setLocalTimer] = useState<TimerState>(() => controlledState ?? createTimer(initialMinutes));
+  const timer = controlledState ?? localTimer;
+  const timerRef = useRef(timer);
+  timerRef.current = timer;
+  const setTimer = (updater: TimerState | ((prev: TimerState) => TimerState)) => {
+    const next = typeof updater === "function" ? updater(timerRef.current) : updater;
+    timerRef.current = next;
+    if (onTimerState) onTimerState(next);
+    else setLocalTimer(next);
+  };
+  const [minutes, setMinutes] = useState(() => Math.round(timer.durationMs / 60000) || initialMinutes);
   const [now, setNow] = useState(() => Date.now());
   const [custom, setCustom] = useState(String(initialMinutes));
   const [customError, setCustomError] = useState<string | null>(null);
 
-  const completedFiredRef = useRef(false);
+  // Restored completed runs must not re-award on mount.
+  const completedFiredRef = useRef(controlledState?.phase === "completed");
   const lastAutoSeqRef = useRef<number>(0);
   const phase = timer.phase;
   const running = phase === "running";
@@ -207,6 +231,22 @@ export function FocusTimer({
   const progress = progressAt(timer, now);
   const dashOffset = RING_CIRCUMFERENCE * (1 - progress);
   const durationMinutes = minutesOf(timer);
+
+  const primaryRef = useRef(handlePrimary);
+  primaryRef.current = handlePrimary;
+  // Commands issued before this mount were already handled by the App-level state.
+  const lastCmdRef = useRef(command?.seq ?? 0);
+  const remainingSec = Math.ceil(remaining / 1000);
+
+  useEffect(() => {
+    onSnapshot?.({ phase, remainingSec, totalSec: durationMinutes * 60 });
+  }, [onSnapshot, phase, remainingSec, durationMinutes]);
+
+  useEffect(() => {
+    if (!command || command.seq === lastCmdRef.current) return;
+    lastCmdRef.current = command.seq;
+    if (command.kind === "toggle" && (phase === "running" || phase === "paused")) primaryRef.current();
+  }, [command, phase]);
   const primaryLabel = running ? "⏸ PAUSE" : phase === "paused" ? "▶ RESUME" : phase === "completed" ? "✓ START ANOTHER" : "▶ START";
   const canClaim = phase === "running" || phase === "paused";
   const lockedDuration = phase === "running" || phase === "paused";

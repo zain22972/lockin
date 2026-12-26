@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  ApiError,
   addCoopDemoBuddy,
   createCoopRoom,
   getCoopRoom,
@@ -28,6 +29,12 @@ interface CoopRoomPanelProps {
   onToast: (msg: string) => void;
   playing?: boolean;
   onSpeakText?: (text: string) => void;
+  /** Called when the server says this room no longer exists (e.g. serverless cold start). */
+  onRoomExpired?: () => void;
+  /** Friendly one-line notice shown in the lobby (e.g. "Your room expired — create a new one"). */
+  notice?: string | null;
+  /** Overall data mode from GET /status (for honest room-storage badge). */
+  serverMode?: string | null;
 }
 
 const QUICK_NUDGES = [
@@ -53,6 +60,9 @@ export function CoopRoomPanel({
   onToast,
   playing = false,
   onSpeakText,
+  onRoomExpired,
+  notice = null,
+  serverMode = null,
 }: CoopRoomPanelProps) {
   const [displayName, setDisplayName] = useState("Zain");
   const [joinCode, setJoinCode] = useState(initialRoomCode ?? "");
@@ -68,6 +78,10 @@ export function CoopRoomPanel({
   useEffect(() => {
     if (initialRoomCode && !joinCode) setJoinCode(initialRoomCode);
   }, [initialRoomCode, joinCode]);
+
+  const isGone = (err: unknown) => err instanceof ApiError && err.status === 404;
+  const messageFor = (err: unknown, fallback: string) =>
+    err instanceof Error && err.message ? err.message : fallback;
 
   useEffect(() => {
     if (!autoSpeak || !onSpeakText || !room || room.nudges.length === 0) return;
@@ -110,12 +124,13 @@ export function CoopRoomPanel({
     const id = window.setInterval(() => {
       void getCoopRoom(code)
         .then((fresh) => onRoomChange(fresh, memberId))
-        .catch(() => {
-          /* ignore transient poll error */
+        .catch((err: unknown) => {
+          if (isGone(err)) onRoomExpired?.();
+          /* other errors are transient — keep polling */
         });
     }, 5000);
     return () => window.clearInterval(id);
-  }, [room?.code, memberId, onRoomChange]);
+  }, [room?.code, memberId, onRoomChange, onRoomExpired]);
 
   // Push local status updates (task, checklist progress, timer phase, score) to the room
   useEffect(() => {
@@ -133,8 +148,8 @@ export function CoopRoomPanel({
         timer_phase: timerPhase,
       })
         .then((fresh) => onRoomChange(fresh, memberId))
-        .catch(() => {
-          /* ignore background sync failure */
+        .catch((err: unknown) => {
+          if (isGone(err)) onRoomExpired?.();
         });
     }, 350);
     return () => window.clearTimeout(timer);
@@ -158,7 +173,7 @@ export function CoopRoomPanel({
       onRoomChange(created, created.member_id ?? created.members[0]?.id ?? null);
       onToast(`Room ${created.code} created — share the invite link so someone else can join!`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create Co-op room.");
+      setError(messageFor(err, "Could not create the Co-op room. Try again."));
     } finally {
       setLoading(false);
     }
@@ -186,7 +201,9 @@ export function CoopRoomPanel({
       onRoomChange(joined, joined.member_id ?? null);
       onToast(`Joined Co-op Squad Room ${joined.code}!`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Room not found — check the code and try again.");
+      setError(
+        isGone(err) ? `Room ${code} wasn't found — check the code, or create a new room.` : messageFor(err, "Couldn't join the room. Try again."),
+      );
     } finally {
       setLoading(false);
     }
@@ -201,7 +218,8 @@ export function CoopRoomPanel({
       onRoomChange(updated, memberId);
       onToast("Buddy joined your Lock In room — finish a session together for a Series 2 Squad Card Drop!");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add demo buddy.");
+      if (isGone(err)) onRoomExpired?.();
+      else setError(messageFor(err, "Could not add a demo buddy. Try again."));
     } finally {
       setLoading(false);
     }
@@ -219,7 +237,8 @@ export function CoopRoomPanel({
       onRoomChange(updated, memberId);
       setNudgeText("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send squad nudge.");
+      if (isGone(err)) onRoomExpired?.();
+      else setError(messageFor(err, "Nudge didn't send. Try again."));
     }
   }
 
@@ -246,8 +265,19 @@ export function CoopRoomPanel({
           real-time roast nudges. Completing a checklist or timer with 2+ people drops a <b>Series 2 Squad Card</b>!
         </p>
 
+        {serverMode === "mock" && (
+          <p className="coop-mode-note" data-testid="coop-mode-note">
+            🔌 Demo mode: Sarvam calls use mock data. Squad rooms themselves are real and saved on the server.
+          </p>
+        )}
+
         {!room ? (
           <div className="coop-lobby">
+            {notice && (
+              <p className="coop-notice" role="status" data-testid="coop-room-notice">
+                {notice}
+              </p>
+            )}
             <label className="labs-field">
               <span>Your squad display name</span>
               <input
@@ -310,6 +340,12 @@ export function CoopRoomPanel({
             <div className="coop-room-stats">
               <span className="pill pill-aura">⚡ Squad Aura {room.squad_aura}</span>
               <span className="pill pill-streak">👥 {room.member_count} in room</span>
+              <span
+                className="pill pill-storage"
+                title="Rooms are saved in a SQLite database on the server, so they survive reloads and serverless cold starts (mock/live Sarvam mode does not affect rooms)."
+              >
+                💾 Saved room · survives reload
+              </span>
             </div>
             <div className="coop-room-actions">
               <button type="button" className="btn btn-gold" onClick={() => void copyInviteLink()}>

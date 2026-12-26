@@ -4,7 +4,8 @@ Allows two or more people to Lock In together via a 6-character room code or
 shareable invite URL (`?room=LOCK-XXXX`), sync live checklist/timer/momentum
 progress, and send accountability nudges.
 
-Bounded in memory (max 200 rooms, max 6 members/room, max 25 feed events/room).
+Bounded (max 200 hot rooms, max 6 members/room, max 25 feed events/room). Every mutation is
+also written to SQLite (see `coop_store`) so rooms survive serverless cold starts / restarts.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ import string
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
+
+from backend.services import coop_store
 
 Character = Literal["male", "female"]
 Tier = Literal["good", "mid", "bad"]
@@ -25,6 +28,22 @@ _MAX_MEMBERS = 6
 _MAX_NUDGES = 25
 
 _ROOMS: Dict[str, Dict[str, Any]] = {}
+
+
+def _get_room_record(raw_code: str) -> Optional[Dict[str, Any]]:
+    """Hot in-memory room, falling back to the persistent SQLite copy (serverless cold start)."""
+    code = _normalize_code(raw_code)
+    room = _ROOMS.get(code)
+    if room:
+        return room
+    stored = coop_store.load_room(code)
+    if stored:
+        _ROOMS[code] = stored
+    return stored
+
+
+def _persist(room: Dict[str, Any]) -> None:
+    coop_store.save_room(room["code"], room)
 
 
 def _utc_now_iso() -> str:
@@ -139,11 +158,12 @@ def create_room(
     }
     _append_nudge(room, safe_name, f"{safe_name} opened room {code}. Share the code so a friend can join!", kind="system")
     _ROOMS[code] = room
+    _persist(room)
     return _serialize_room(room, member_id=member_id)
 
 
 def get_room(code: str) -> Optional[Dict[str, Any]]:
-    room = _ROOMS.get(_normalize_code(code))
+    room = _get_room_record(code)
     if not room:
         return None
     return _serialize_room(room)
@@ -162,7 +182,7 @@ def join_room(
     timer_phase: TimerPhase = "idle",
     is_demo: bool = False,
 ) -> Optional[Dict[str, Any]]:
-    room = _ROOMS.get(_normalize_code(code))
+    room = _get_room_record(code)
     if not room:
         return None
     if len(room["members"]) >= _MAX_MEMBERS:
@@ -187,6 +207,7 @@ def join_room(
         "updated_at": now,
     }
     _append_nudge(room, safe_name, f"{safe_name} joined the Lock In squad!", kind="join")
+    _persist(room)
     return _serialize_room(room, member_id=member_id)
 
 
@@ -202,7 +223,7 @@ def sync_member(
     steps_total: Optional[int] = None,
     timer_phase: Optional[TimerPhase] = None,
 ) -> Optional[Dict[str, Any]]:
-    room = _ROOMS.get(_normalize_code(code))
+    room = _get_room_record(code)
     if not room or member_id not in room["members"]:
         return None
     m = room["members"][member_id]
@@ -223,22 +244,24 @@ def sync_member(
         m["timer_phase"] = timer_phase
     m["updated_at"] = now
     room["updated_at"] = now
+    _persist(room)
     return _serialize_room(room, member_id=member_id)
 
 
 def send_nudge(code: str, *, member_id: str, message: str) -> Optional[Dict[str, Any]]:
-    room = _ROOMS.get(_normalize_code(code))
+    room = _get_room_record(code)
     if not room or member_id not in room["members"]:
         return None
     sender = room["members"][member_id]["name"]
     clean = (message or "Lock in! No larping!").strip()[:200] or "Lock in! No larping!"
     _append_nudge(room, sender, clean, kind="nudge")
+    _persist(room)
     return _serialize_room(room, member_id=member_id)
 
 
 def add_demo_buddy(code: str) -> Optional[Dict[str, Any]]:
     """Add a simulated accountability buddy so a solo user can test Co-op features."""
-    room = _ROOMS.get(_normalize_code(code))
+    room = _get_room_record(code)
     if not room:
         return None
     demos = [
