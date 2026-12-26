@@ -44,6 +44,16 @@ export async function mockApi(page: Page, plan: Partial<MockPlan> = {}): Promise
     route.fulfill({ status: 200, headers: CORS, contentType: "application/json", body: JSON.stringify(body) });
 
   // Honest backend mode probe used by the top-bar ModeBadge (demo mode in tests).
+  await page.route("**/visits", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    return json(route, {
+      total_views: 1234,
+      unique_visitors: 321,
+      today_views: 42,
+      last_7_days: [{ date: "2026-12-26", views: 42 }],
+    });
+  });
+
   await page.route("**/status", async (route) => {
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
     return json(route, { mode: "mock", label: "Demo mode · mock data", byok: false, server_live: false });

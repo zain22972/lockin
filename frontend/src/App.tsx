@@ -28,6 +28,7 @@ import { SarvamLabsPanel } from "./components/SarvamLabsPanel";
 import { ModeBadge, SourceBadge } from "./components/SourceBadge";
 import { TeachBackModal } from "./components/TeachBack";
 import { ToastStack, useToastQueue } from "./components/ToastStack";
+import { VisitCounter } from "./components/VisitCounter";
 import { FocusTimer, type TimerStatus } from "./components/Timer";
 import { TranscriptPanel } from "./components/TranscriptPanel";
 import {
@@ -445,8 +446,12 @@ export default function App() {
   /* reminders + check-ins + modals */
   const [roastToast, setRoastToast] = useState<ActiveRoastToast | null>(null);
   const roastQueueRef = useRef<ActiveRoastToast[]>([]);
-  const { toasts, push: pushToast, done: toastDone } = useToastQueue();
+  const { toasts, push: pushToast, done: toastDone, clearInfo: clearInfoToasts } = useToastQueue();
   const showPlainToast = useCallback((msg: string) => pushToast(msg, "info"), [pushToast]);
+  /** Small debug hook (tests / console): window.__lockinToast("msg") pushes a toast. */
+  useEffect(() => {
+    (window as unknown as { __lockinToast?: typeof pushToast }).__lockinToast = pushToast;
+  }, [pushToast]);
   const [serverMode, setServerMode] = useState<string | null>(null);
   const [timerSnap, setTimerSnap] = useState<TimerSnapshot | null>(null);
   /** App-owned timer state: tab switches unmount the Timer card, so the session lives here. */
@@ -1044,6 +1049,7 @@ export default function App() {
   /* --------------------------------- actions -------------------------------- */
   function applyResult(res: TaskResponse, rawTask: string) {
     const at = Date.now();
+    clearInfoToasts(); // the plan itself replaces "Heard …" / loading chatter
     setResult(res);
     setActiveTask(rawTask);
     setPlanAt(at);
@@ -2367,6 +2373,7 @@ export default function App() {
       <footer className="footer">
         LOCK IN · Stop larping. Lock in. · 8/11 Sarvam AI Products ·{" "}
         {serverMode === "mock" ? "Demo mode (mock data)" : serverMode === "byok" ? "Live via your Sarvam key" : "Sarvam 105B + Saaras + Bulbul"}
+        <VisitCounter />
       </footer>
     </div>
   );

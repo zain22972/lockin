@@ -346,3 +346,11 @@ export function makeCard(result: TaskResponse, character: Character, streakAfter
     earnedAt: Date.now(),
   };
 }
+
+/** GET/POST /visits — privacy-safe page-view counter (no cookies, no IPs). */
+export interface VisitStats {
+  total_views: number;
+  unique_visitors: number;
+  today_views: number;
+  last_7_days: { date: string; views: number }[];
+}

@@ -20,6 +20,7 @@ import type {
   TaskRequest,
   TaskResponse,
   Tier,
+  VisitStats,
 } from "./types";
 
 const API = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
@@ -508,6 +509,19 @@ export function cleanWithDictate(opts: {
     method: "POST",
     body: form,
   });
+}
+
+/** Record one page view for the visitor counter (fire-and-forget). */
+export function recordVisit(visitorId: string): Promise<VisitStats> {
+  return request<VisitStats>("/visits", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ visitor_id: visitorId }),
+  });
+}
+
+export function getVisitStats(): Promise<VisitStats> {
+  return request<VisitStats>("/visits", { method: "GET" });
 }
 
 export type { Character };

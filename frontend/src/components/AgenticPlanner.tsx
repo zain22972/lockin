@@ -216,7 +216,7 @@ export function AgenticPlanner({
           speechRef.current = null;
           const finalText = spokenBufferRef.current.trim();
           if (finalText.length >= 2) {
-            onToast(`🎙 Heard: “${finalText}”`);
+            onToast(`🎙 Heard: “${clip(finalText)}”`);
             void generatePlan(finalText);
           } else {
             setStreamStatus(null);
@@ -275,7 +275,7 @@ export function AgenticPlanner({
               setStreamStatus(null);
               return;
             }
-            onToast(`🎙 Agent heard: “${spoken}”`);
+            onToast(`🎙 Agent heard: “${clip(spoken)}”`);
             await generatePlan(spoken);
           } catch (err) {
             setError(err instanceof Error ? err.message : "Voice transcription failed.");
@@ -462,4 +462,10 @@ export function AgenticPlanner({
       )}
     </section>
   );
+}
+
+/** Short single-line preview for toasts — the full text lives in the stage "Heard" row. */
+function clip(text: string, max = 56): string {
+  const t = text.trim();
+  return t.length > max ? `${t.slice(0, max).trimEnd()}…` : t;
 }

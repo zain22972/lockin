@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface PlainToast {
   id: number;
@@ -19,19 +19,23 @@ interface Props {
 export function ToastStack({ toasts, onDone, durationMs = 2600 }: Props) {
   const current = toasts[0];
   const id = current?.id;
+  // Keep the latest callback in a ref: a parent re-render (e.g. timer ticking every
+  // second) must NOT restart the dismiss timer, otherwise toasts never go away.
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
 
   useEffect(() => {
     if (id === undefined) return;
-    const t = window.setTimeout(() => onDone(id), durationMs);
+    const t = window.setTimeout(() => onDoneRef.current(id), durationMs);
     return () => window.clearTimeout(t);
-  }, [id, durationMs, onDone]);
+  }, [id, durationMs]);
 
   if (!current) return null;
   const queued = toasts.slice(1, 3);
   return (
     <div className="toast-stack" data-testid="toast-stack">
       <div key={current.id} className={`toast toast-${current.tone ?? "info"}`} role="status" aria-live="polite">
-        {current.text}
+        <span className="toast-text">{current.text}</span>
       </div>
       {queued.map((q) => (
         <div key={q.id} className="toast-queued" aria-hidden="true">
@@ -46,13 +50,17 @@ export function ToastStack({ toasts, onDone, durationMs = 2600 }: Props) {
 export function useToastQueue() {
   const [toasts, setToasts] = useState<PlainToast[]>([]);
   const seq = useState(() => ({ n: 0 }))[0];
-  function push(text: string, tone: PlainToast["tone"] = "info") {
+  const push = useCallback((text: string, tone: PlainToast["tone"] = "info") => {
     seq.n += 1;
     const next = { id: seq.n, text, tone };
     setToasts((prev) => [...prev.slice(-4), next]);
-  }
-  function done(id: number) {
+  }, [seq]);
+  const done = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
-  }
-  return { toasts, push, done };
+  }, []);
+  /** Drop all info/success toasts (errors are kept) — used when a plan is ready. */
+  const clearInfo = useCallback(() => {
+    setToasts((prev) => prev.filter((t) => t.tone === "error"));
+  }, []);
+  return { toasts, push, done, clearInfo };
 }

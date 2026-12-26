@@ -15,6 +15,7 @@ load_dotenv()  # loads .env; never overrides real env vars
 
 from backend.routes.coop import router as coop_router
 from backend.routes.sarvam_labs import router as sarvam_labs_router
+from backend.routes.visits import router as visits_router
 from backend.services.sarvam_auth import is_mock_mode, reset_request_sarvam_key, set_request_sarvam_key
 from backend.services.sarvam_llm import roast_and_plan
 from backend.services.sarvam_stt import transcribe
@@ -56,6 +57,7 @@ async def sarvam_byok_middleware(request: Request, call_next):
 
 app.include_router(sarvam_labs_router)
 app.include_router(coop_router)
+app.include_router(visits_router)
 
 
 # ---------- schemas ----------
