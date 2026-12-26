@@ -81,7 +81,18 @@ export async function mockApi(page: Page, plan: Partial<MockPlan> = {}): Promise
 
   await page.route("**/doc-ai/parse**", async (route) => {
     if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    const fd = route.request().postDataBuffer()?.toString("latin1") ?? "";
+    const maxPages = Number(/name="max_pages"\r?\n\r?\n(\d+)/.exec(fd)?.[1] ?? "10");
+    calls.push({ path: "doc-ai/parse", body: { max_pages: maxPages } });
     return json(route, {
+      pages_total: 1,
+      pages_sent: 0,
+      truncated: false,
+      text_kept_chars: 120,
+      text_dropped_chars: 40,
+      est_tokens: 30,
+      cached: false,
+      usage: { pages_total: 1, pages_sent: 0, est_tokens: 30, credits_spent: 0 },
       job_id: "docai_mock_e2e01",
       run_id: "run_e2e01",
       status: "pending",

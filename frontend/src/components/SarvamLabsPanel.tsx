@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   buildAgentBlueprint,
   cleanWithDictate,
@@ -65,6 +65,11 @@ export function SarvamLabsPanel({
   const [docLang, setDocLang] = useState("en-IN");
   const [docFormat, setDocFormat] = useState<DocAiOutputFormat>("md");
   const [docContentType, setDocContentType] = useState<DocAiContentType>("mixed");
+  /** Token budget: how many pages go to Sarvam Vision. Kept in sessionStorage (free re-parses). */
+  const [docMaxPages, setDocMaxPages] = useState<number>(() => {
+    const n = Number(window.sessionStorage?.getItem("lockin_doc_max_pages"));
+    return n >= 1 && n <= 50 ? n : 10;
+  });
   const [docLoading, setDocLoading] = useState(false);
   const [docError, setDocError] = useState<string | null>(null);
   const [docJob, setDocJob] = useState<DocAiParseResponse | null>(null);
@@ -108,10 +113,34 @@ export function SarvamLabsPanel({
     };
   }, []);
 
+  const docCacheRef = useRef<Map<string, DocAiParseResponse>>(new Map());
+
+  function docCacheKey(): string {
+    const f = docInputMode === "upload" ? selectedFile : null;
+    const src = f ? `${f.name}:${f.size}:${f.lastModified}` : `${sampleName}:${pastedDocText.length}:${pastedDocText.slice(0, 64)}`;
+    return `${src}|${docLang}|${docFormat}|${docContentType}|${docMaxPages}`;
+  }
+
+  function chooseDocPages(n: number) {
+    setDocMaxPages(n);
+    try {
+      window.sessionStorage?.setItem("lockin_doc_max_pages", String(n));
+    } catch {
+      /* storage blocked */
+    }
+  }
+
   async function runDocParse() {
     setDocLoading(true);
     setDocError(null);
     try {
+      const key = docCacheKey();
+      const hit = docCacheRef.current.get(key);
+      if (hit) {
+        applyDocJob({ ...hit, cached: true, usage: { ...(hit.usage ?? {}), credits_spent: 0 } });
+        onToast?.("Reused the cached parse — 0 new Sarvam pages spent.");
+        return;
+      }
       const job = await submitDocAiParse({
         file: docInputMode === "upload" ? selectedFile : null,
         sampleName,
@@ -119,10 +148,29 @@ export function SarvamLabsPanel({
         language: docLang,
         outputFormat: docFormat,
         contentType: docContentType,
+        maxPages: docMaxPages,
       });
-      setDocJob(job);
-      // Prefer inline extracted content (stateless/serverless-safe) and enrich with /results if needed.
-      if (job.markdown && job.markdown.trim()) {
+      docCacheRef.current.set(key, job);
+      applyDocJob(job);
+      if (!job.markdown || !job.markdown.trim()) {
+        const status = await getDocAiStatus(job.job_id);
+        setDocStatus(status);
+        const results = await getDocAiResults(job.job_id, docFormat);
+        setDocResults(results);
+      }
+      setDocTranslated(null);
+    } catch (err) {
+      setDocError(err instanceof Error ? err.message : "Document AI parse failed");
+    } finally {
+      setDocLoading(false);
+    }
+  }
+
+  /** Prefer inline extracted content (stateless/serverless-safe) and enrich with /results if needed. */
+  function applyDocJob(job: DocAiParseResponse) {
+    setDocJob(job);
+    if (job.markdown && job.markdown.trim()) {
+      {
         setDocStatus({
           job_id: job.job_id,
           status: "completed",
@@ -149,18 +197,9 @@ export function SarvamLabsPanel({
           source: job.source,
           skeleton: job.skeleton,
         });
-      } else {
-        const status = await getDocAiStatus(job.job_id);
-        setDocStatus(status);
-        const results = await getDocAiResults(job.job_id, docFormat);
-        setDocResults(results);
       }
-      setDocTranslated(null);
-    } catch (err) {
-      setDocError(err instanceof Error ? err.message : "Document AI parse failed");
-    } finally {
-      setDocLoading(false);
     }
+    setDocTranslated(null);
   }
 
   async function runDocTranslate() {
@@ -398,6 +437,21 @@ export function SarvamLabsPanel({
                   <option value="handwritten">handwritten</option>
                 </select>
               </label>
+
+              <label className="labs-field">
+                <span>Pages sent (token budget)</span>
+                <select
+                  value={docMaxPages}
+                  onChange={(e) => chooseDocPages(Number(e.target.value))}
+                  data-testid="doc-ai-max-pages"
+                  title="Sarvam Vision is billed per page — only these pages are sent"
+                >
+                  <option value={5}>first 5 pages</option>
+                  <option value={10}>first 10 pages (default)</option>
+                  <option value={25}>first 25 pages</option>
+                  <option value={50}>first 50 pages (max)</option>
+                </select>
+              </label>
             </div>
 
             <button
@@ -440,6 +494,30 @@ export function SarvamLabsPanel({
                   </span>
                 ) : null}
               </div>
+
+              <p className="doc-budget" data-testid="doc-ai-budget">
+                {docJob.cached ? (
+                  <b className="budget-free">♻ Cached parse · 0 pages spent</b>
+                ) : (
+                  <b className={docJob.usage?.credits_spent ? "budget-paid" : "budget-free"}>
+                    {docJob.usage?.credits_spent
+                      ? `🧾 ${docJob.usage.credits_spent} page${docJob.usage.credits_spent === 1 ? "" : "s"} sent to Sarvam Vision`
+                      : "🟢 0 Sarvam pages spent (on-device extract)"}
+                  </b>
+                )}
+                {docJob.pages_total && docJob.pages_total > 1 ? (
+                  <span>
+                    {" "}
+                    · kept {docJob.pages_sent ?? 1} of {docJob.pages_total} pages
+                    {docJob.truncated ? " (pick more pages above if you need the rest)" : ""}
+                  </span>
+                ) : null}
+                <span>
+                  {" "}
+                  · ~{docJob.est_tokens ?? Math.ceil((docResults.markdown.length || 1) / 4)} tokens of text
+                  {docJob.text_dropped_chars ? ` (trimmed ${docJob.text_dropped_chars.toLocaleString()} chars of repeats)` : ""}
+                </span>
+              </p>
 
               <div className="doc-view-tabs">
                 <button

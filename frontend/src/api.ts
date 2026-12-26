@@ -194,6 +194,8 @@ export function submitDocAiParse(opts: {
   language: string;
   outputFormat: DocAiOutputFormat;
   contentType: DocAiContentType;
+  /** Page budget sent to Sarvam Vision (server clamps 1–50, default 10). */
+  maxPages?: number;
 }): Promise<DocAiParseResponse> {
   const form = new FormData();
   if (opts.file) {
@@ -207,6 +209,7 @@ export function submitDocAiParse(opts: {
   form.append("language", opts.language);
   form.append("output_format", opts.outputFormat);
   form.append("content_type", opts.contentType);
+  if (opts.maxPages) form.append("max_pages", String(opts.maxPages));
   return request<DocAiParseResponse>("/doc-ai/parse", { method: "POST", body: form });
 }
 

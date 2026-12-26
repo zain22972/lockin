@@ -7251,3 +7251,17 @@ body {
 .mini-timer {
   z-index: 29; /* below the top bar (30), above the tab rail (20) so they never fight */
 }
+
+/* ---------- PART 16: Document AI token budget readout ---------- */
+.doc-budget {
+  margin: 8px 0 4px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted, #b9b9cf);
+}
+.doc-budget .budget-free {
+  color: #b6ff3c;
+}
+.doc-budget .budget-paid {
+  color: #ffcf4a;
+}

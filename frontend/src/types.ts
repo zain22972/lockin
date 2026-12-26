@@ -67,6 +67,15 @@ export interface DocAiParseResponse {
   suggested_task?: string;
   pages?: number;
   word_count?: number;
+  /** Token budget: pages actually sent to Sarvam Vision vs pages in the file. */
+  pages_total?: number;
+  pages_sent?: number;
+  truncated?: boolean;
+  text_kept_chars?: number;
+  text_dropped_chars?: number;
+  est_tokens?: number;
+  cached?: boolean;
+  usage?: { pages_total?: number; pages_sent?: number; est_tokens?: number; credits_spent?: number };
 }
 
 export interface DocAiStatusResponse {

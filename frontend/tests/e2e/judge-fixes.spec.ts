@@ -204,3 +204,27 @@ test("phones without the Notification API get honest in-tab fallback instruction
   await expect(hint).toContainText("Home Screen");
   await expect(page.getByTestId("notify-in-tab-btn")).toContainText("vibration");
 });
+
+test("Document AI caps tokens: page budget selector, usage readout, free re-parse from cache", async ({ page }) => {
+  const calls = await mockApi(page);
+  await page.goto("/?seed=0&language=english&tab=labs");
+
+  const parseCalls = () => calls.filter((c) => c.path === "doc-ai/parse");
+  await page.getByTestId("doc-ai-file-input").setInputFiles({
+    name: "DBMS_Unit3.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("DBMS Unit 3\n1. First Normal Form removes repeating groups."),
+  });
+  await page.getByTestId("doc-ai-max-pages").selectOption("5");
+  await page.getByTestId("doc-ai-run").click();
+  await expect(page.getByTestId("doc-ai-budget")).toBeVisible();
+  await expect(page.getByTestId("doc-ai-budget")).toContainText("0 Sarvam pages spent");
+  await expect(page.getByTestId("doc-ai-budget")).toContainText("tokens");
+  expect(parseCalls()).toHaveLength(1);
+  expect(parseCalls()[0].body).toMatchObject({ max_pages: 5 });
+
+  // Same file + same settings again → served from cache, no new parse request.
+  await page.getByTestId("doc-ai-run").click();
+  await expect(page.getByTestId("doc-ai-budget")).toContainText("Cached parse");
+  expect(parseCalls()).toHaveLength(1);
+});

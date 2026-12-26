@@ -14,8 +14,10 @@ TXT, MD, CSV, HTML, and JSON files and returning parsed content inline in `POST 
 
 from __future__ import annotations
 
+import hashlib
 import io
 import logging
+import os
 import re
 import subprocess
 import tempfile
@@ -23,6 +25,7 @@ import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
@@ -50,6 +53,102 @@ VALID_CONTENT_TYPES = {"printed", "handwritten", "mixed"}
 # Bounded in-memory store for /status and /results follow-up calls.
 _MOCK_JOBS: Dict[str, Dict[str, Any]] = {}
 _MAX_MOCK_JOBS = 100
+
+# ----------------------------- token budget ---------------------------------
+# Sarvam Vision is billed per page and every extracted page costs downstream tokens
+# (translate / roast / plan). Every input is bounded here so one upload can never
+# burn an unbounded amount of credits.
+DEFAULT_MAX_PAGES = 10
+HARD_PAGE_CAP = 50
+DOC_AI_MAX_CHARS = 12_000          # ~3k tokens of extracted text kept for LLM/translate
+SARVAM_MAX_BYTES = 8 * 1024 * 1024  # bigger files: local extract only (no Vision call)
+SARVAM_NATIVE_EXT = {".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff"}
+
+# sha256(file + params) -> parse response. Re-parsing the same file costs zero credits.
+_PARSE_CACHE: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+_PARSE_CACHE_MAX = 32
+
+
+def clamp_pages(max_pages: Optional[int]) -> int:
+    try:
+        n = int(max_pages) if max_pages is not None else DEFAULT_MAX_PAGES
+    except (TypeError, ValueError):
+        n = DEFAULT_MAX_PAGES
+    return max(1, min(HARD_PAGE_CAP, n))
+
+
+def estimate_tokens(chars: int) -> int:
+    """Rough LLM token estimate (~4 chars/token); shown in the UI so costs are visible."""
+    return int(chars / 4) + 1
+
+
+def normalize_text(text: str, max_chars: int = DOC_AI_MAX_CHARS) -> str:
+    """Collapse whitespace, drop duplicate lines, and cut to a char budget on a line boundary."""
+    out: List[str] = []
+    seen: set = set()
+    total = 0
+    for raw in (text or "").splitlines():
+        line = re.sub(r"\s+", " ", raw).strip()
+        if not line:
+            continue
+        if len(line) > 6 and line in seen:  # repeated headers/footers/log lines
+            continue
+        seen.add(line)
+        if total + len(line) > max_chars:
+            remaining = max_chars - total
+            if remaining > 40:
+                out.append(line[:remaining].rsplit(" ", 1)[0] + " …")
+            break
+        out.append(line)
+        total += len(line) + 1
+    return "\n".join(out)
+
+
+def _pdf_page_count(file_bytes: bytes) -> int:
+    try:
+        from pypdf import PdfReader  # type: ignore
+
+        return len(PdfReader(io.BytesIO(file_bytes)).pages)
+    except Exception:
+        return 0
+
+
+def limit_pdf_pages(file_bytes: bytes, max_pages: int) -> "tuple[bytes, int, int]":
+    """Return (bytes_to_send, pages_sent, pages_total) with at most `max_pages` pages."""
+    total = _pdf_page_count(file_bytes)
+    if total <= max_pages or total == 0:
+        return file_bytes, min(total or 1, max_pages), total or 1
+    try:
+        from pypdf import PdfReader, PdfWriter  # type: ignore
+
+        reader = PdfReader(io.BytesIO(file_bytes))
+        writer = PdfWriter()
+        for page in reader.pages[:max_pages]:
+            writer.add_page(page)
+        buf = io.BytesIO()
+        writer.write(buf)
+        return buf.getvalue(), max_pages, total
+    except Exception as exc:
+        logger.debug("PDF page limiting skipped: %s", exc)
+        return file_bytes, total, total
+
+
+def _cache_get(key: str) -> Optional[Dict[str, Any]]:
+    hit = _PARSE_CACHE.get(key)
+    if hit is not None:
+        _PARSE_CACHE.move_to_end(key)
+    return hit
+
+
+def _cache_put(key: str, value: Dict[str, Any]) -> None:
+    _PARSE_CACHE[key] = value
+    _PARSE_CACHE.move_to_end(key)
+    while len(_PARSE_CACHE) > _PARSE_CACHE_MAX:
+        _PARSE_CACHE.popitem(last=False)
+
+
+def reset_parse_cache_for_tests() -> None:
+    _PARSE_CACHE.clear()
 
 
 def _use_mock() -> bool:
@@ -183,7 +282,7 @@ def _build_local_extracted_document(filename: str, text: str) -> Dict[str, Any]:
     suggested_task = f"Study {heading} from {filename} and finish {len(checklist_steps)} active-recall steps"
     word_count = len(re.findall(r"\S+", text))
     return {
-        "markdown": markdown[:6000],
+        "markdown": markdown[: min(6000, DOC_AI_MAX_CHARS)],
         "blocks": blocks,
         "checklist_steps": checklist_steps,
         "suggested_task": suggested_task[:180],
@@ -284,15 +383,34 @@ def submit_parse_job(
     content_type: ContentType = "mixed",
     mime_type: str = "application/pdf",
     idempotency_key: Optional[str] = None,
+    max_pages: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Submit a document to Sarvam Document AI Parse and extract real content immediately."""
+    """Submit a document to Sarvam Document AI Parse and extract real content immediately.
+
+    Token budget: at most `max_pages` pages (default 10, hard cap 50) are sent to Sarvam Vision,
+    extracted text is normalised + capped to DOC_AI_MAX_CHARS, and identical inputs are served
+    from cache so re-running a parse costs zero credits.
+    """
     fmt: OutputFormat = output_format if output_format in VALID_OUTPUT_FORMATS else "md"
     ctype: ContentType = content_type if content_type in VALID_CONTENT_TYPES else "mixed"
     lang = (language or "indic").strip() or "indic"
     safe_name = Path(filename or "study-notes.pdf").name
+    page_budget = clamp_pages(max_pages)
+    ext = Path(safe_name).suffix.lower()
+
+    digest = hashlib.sha256()
+    digest.update(file_bytes or b"")
+    digest.update(pasted_text.encode("utf-8", errors="ignore"))
+    digest.update(f"|{safe_name}|{lang}|{fmt}|{ctype}|{page_budget}|{int(_use_mock())}".encode())
+    cache_key = digest.hexdigest()
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return {**cached, "cached": True, "usage": {**cached.get("usage", {}), "credits_spent": 0}}
 
     # Always run fast local extraction too so stateless/serverless deployments and immediate previews work.
-    extracted_text = (pasted_text or "").strip() or _extract_local_text(file_bytes, safe_name)
+    raw_text = (pasted_text or "").strip() or _extract_local_text(file_bytes, safe_name)
+    raw_chars = len(raw_text)
+    extracted_text = normalize_text(raw_text) if raw_text else ""
     local_parsed = (
         _build_local_extracted_document(safe_name, extracted_text)
         if extracted_text
@@ -300,7 +418,22 @@ def submit_parse_job(
     )
     local_source = "local-extract" if extracted_text else "mock"
 
-    if not _use_mock() and file_bytes:
+    pages_total = 1
+    pages_sent = 1 if file_bytes else 0
+    send_bytes = file_bytes
+    if ext == ".pdf" and file_bytes:
+        send_bytes, pages_sent, pages_total = limit_pdf_pages(file_bytes, page_budget)
+    truncated = pages_total > pages_sent
+
+    # Only call Sarvam Vision for formats it accepts, inside the byte budget (otherwise credits wasted).
+    send_to_sarvam = (
+        bool(file_bytes)
+        and not _use_mock()
+        and ext in SARVAM_NATIVE_EXT
+        and len(file_bytes) <= SARVAM_MAX_BYTES
+    )
+
+    if send_to_sarvam:
         api_key = resolve_sarvam_api_key()
         headers = {"api-subscription-key": api_key}
         if idempotency_key:
@@ -311,7 +444,7 @@ def submit_parse_job(
             "content_type": ctype,
             "model": DOC_AI_MODEL,
         }
-        files = [("file", (safe_name, file_bytes, mime_type or "application/octet-stream"))]
+        files = [("file", (safe_name, send_bytes, mime_type or "application/octet-stream"))]
         try:
             with httpx.Client(timeout=TIMEOUT_SECONDS) as client:
                 resp = client.post(
@@ -322,9 +455,8 @@ def submit_parse_job(
                 )
             if resp.status_code in (200, 201):
                 body = resp.json()
-                job_id = body.get("job_id", "")
-                return {
-                    "job_id": job_id,
+                out = {
+                    "job_id": body.get("job_id", ""),
                     "run_id": body.get("run_id"),
                     "status": body.get("status", "pending"),
                     "filename": safe_name,
@@ -341,7 +473,10 @@ def submit_parse_job(
                     "suggested_task": local_parsed["suggested_task"],
                     "pages": local_parsed["pages"],
                     "word_count": local_parsed["word_count"],
+                    **_budget_meta(raw_chars, local_parsed, pages_total, pages_sent, credits=pages_sent),
                 }
+                _cache_put(cache_key, out)
+                return out
             logger.warning("Sarvam Document AI parse returned HTTP %s; using local extract", resp.status_code)
         except Exception as exc:
             logger.warning("Sarvam Document AI parse failed (%s); using local extract", exc)
@@ -365,7 +500,7 @@ def submit_parse_job(
         "source": local_source,
     }
     _remember_mock_job(job_id, record)
-    return {
+    out = {
         "job_id": job_id,
         "run_id": run_id,
         "status": "completed" if extracted_text else "pending",
@@ -383,6 +518,29 @@ def submit_parse_job(
         "suggested_task": local_parsed["suggested_task"],
         "pages": local_parsed["pages"],
         "word_count": local_parsed["word_count"],
+        **_budget_meta(raw_chars, local_parsed, pages_total, pages_sent, credits=0),
+    }
+    _cache_put(cache_key, out)
+    return out
+
+
+def _budget_meta(raw_chars: int, parsed: Dict[str, Any], pages_total: int, pages_sent: int, credits: int) -> Dict[str, Any]:
+    """Usage numbers surfaced to the UI so judges/users can see exactly what a parse cost."""
+    kept = len(parsed["markdown"])
+    return {
+        "pages_total": pages_total,
+        "pages_sent": pages_sent,
+        "truncated": pages_total > pages_sent,
+        "text_kept_chars": kept,
+        "text_dropped_chars": max(0, raw_chars - kept),
+        "est_tokens": estimate_tokens(kept),
+        "cached": False,
+        "usage": {
+            "pages_total": pages_total,
+            "pages_sent": pages_sent,
+            "est_tokens": estimate_tokens(kept),
+            "credits_spent": credits,
+        },
     }
 
 

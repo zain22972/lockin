@@ -59,6 +59,14 @@ class DocAiParseResponse(BaseModel):
     suggested_task: str = ""
     pages: int = 1
     word_count: int = 0
+    pages_total: int = 1
+    pages_sent: int = 1
+    truncated: bool = False
+    text_kept_chars: int = 0
+    text_dropped_chars: int = 0
+    est_tokens: int = 0
+    cached: bool = False
+    usage: Dict[str, Any] = Field(default_factory=dict)
 
 
 class DocAiStatusResponse(BaseModel):
@@ -141,6 +149,7 @@ def parse_document(
     language: str = Form(default="en-IN"),
     output_format: OutputFormat = Form(default="md"),
     content_type: ContentType = Form(default="mixed"),
+    max_pages: int = Form(default=10),
 ) -> dict:
     """Submit a study document (or sample filename) to the Sarvam Document AI skeleton."""
     if file is not None:
@@ -168,6 +177,7 @@ def parse_document(
         output_format=output_format,
         content_type=content_type,
         mime_type=mime,
+        max_pages=max_pages,
     )
 
 
