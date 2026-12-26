@@ -8,6 +8,7 @@ import { CardView } from "./components/CardView";
 import { CheckinDialog } from "./components/CheckinDialog";
 import { CoopRoomPanel } from "./components/CoopRoomPanel";
 import { DEFAULT_PREFLIGHT_ITEMS, LockInChecklist, type PreflightItem } from "./components/LockInChecklist";
+import { LandingPage } from "./components/LandingPage";
 import { Mascot, type MascotAnimation } from "./components/Mascot";
 import { RoastCenter } from "./components/RoastCenter";
 import { RoastToast, type ActiveRoastToast } from "./components/RoastToast";
@@ -97,7 +98,7 @@ import {
   type Tier,
 } from "./types";
 
-type Tab = "lockin" | "squad" | "cards" | "labs" | "roasts" | "stats";
+type Tab = "home" | "lockin" | "squad" | "cards" | "labs" | "roasts" | "stats";
 type CardModalMode = "drop" | "inspect";
 type DemoKind = "cooked" | "performative" | "locked";
 type ToastAction = "timer" | FocusTarget;
@@ -124,7 +125,17 @@ function readUrlInit() {
   const demo = q.get("demo");
   const tabParam = q.get("tab");
   const roomParam = q.get("room")?.trim().toUpperCase() || null;
+  const focus = parseFocusTarget(window.location.search);
+  const hasDirectWorkspaceParam =
+    Boolean(demo) ||
+    Boolean(roomParam) ||
+    Boolean(focus) ||
+    q.has("seed") ||
+    q.has("language") ||
+    q.has("character");
   const resolvedTab: Tab =
+    tabParam === "home" ||
+    tabParam === "lockin" ||
     tabParam === "squad" ||
     tabParam === "cards" ||
     tabParam === "labs" ||
@@ -133,14 +144,16 @@ function readUrlInit() {
       ? tabParam
       : roomParam
         ? "squad"
-        : "lockin";
+        : hasDirectWorkspaceParam
+          ? "lockin"
+          : "home";
   return {
     demo: (demo === "cooked" || demo === "performative" || demo === "locked" ? demo : null) as DemoKind | null,
     languageParam: q.get("language"),
     characterParam: q.get("character"),
     tab: resolvedTab,
     roomCode: roomParam,
-    focus: parseFocusTarget(window.location.search),
+    focus,
     seed: q.get("seed") === "1",
   };
 }
@@ -1222,9 +1235,14 @@ export default function App() {
     <div className={`app tab-${tab}`}>
       {/* ---------- TOP BAR ---------- */}
       <header className="topbar">
-        <div className="brand">
+        <button
+          type="button"
+          className="brand brand-btn"
+          onClick={() => setTab("home")}
+          aria-label="LOCK IN Overview"
+        >
           LOCK<span>IN</span>
-        </div>
+        </button>
         <div className="top-stats">
           <span className="pill pill-aura" title="Aura points">
             ⚡ {progress.aura}
@@ -1249,7 +1267,7 @@ export default function App() {
 
       {/* ---------- TABS ---------- */}
       <nav className="tabs" role="tablist" aria-label="LOCK IN sections">
-        {(["lockin", "squad", "cards", "labs", "roasts", "stats"] as Tab[]).map((t) => (
+        {(["home", "lockin", "squad", "cards", "labs", "roasts", "stats"] as Tab[]).map((t) => (
           <button
             key={t}
             type="button"
@@ -1258,17 +1276,19 @@ export default function App() {
             className={`tab ${tab === t ? "active" : ""}`}
             onClick={() => setTab(t)}
           >
-            {t === "lockin"
-              ? "🔒 Lock In"
-              : t === "squad"
-                ? `👥 Squad${coopRoom ? ` ${coopRoom.member_count}` : ""}`
-                : t === "cards"
-                  ? `🃏 Cards${progress.cards.length ? ` ${progress.cards.length}` : ""}`
-                  : t === "labs"
-                    ? "🧪 Labs"
-                    : t === "roasts"
-                      ? "🔔 Roasts"
-                      : "📊 Stats"}
+            {t === "home"
+              ? "✨ Overview"
+              : t === "lockin"
+                ? "🔒 Lock In"
+                : t === "squad"
+                  ? `👥 Squad${coopRoom ? ` ${coopRoom.member_count}` : ""}`
+                  : t === "cards"
+                    ? `🃏 Cards${progress.cards.length ? ` ${progress.cards.length}` : ""}`
+                    : t === "labs"
+                      ? "🧪 Labs"
+                      : t === "roasts"
+                        ? "🔔 Roasts"
+                        : "📊 Stats"}
           </button>
         ))}
       </nav>
@@ -1280,6 +1300,27 @@ export default function App() {
             ✕
           </button>
         </div>
+      )}
+
+      {/* ---------- LANDING / OVERVIEW TAB ---------- */}
+      {tab === "home" && (
+        <LandingPage
+          language={language}
+          character={character}
+          customization={wardrobe[character]}
+          tier={tier}
+          cardsOwned={
+            new Set(
+              progress.cards
+                .map((c) => c.catalogId ?? findCatalogTemplate(c)?.catalogId)
+                .filter((id): id is string => Boolean(id)),
+            ).size
+          }
+          onSelectLanguage={(lang) => patchSettings({ language: lang })}
+          onSelectCharacter={(char) => patchSettings({ character: char })}
+          onEnterWorkspace={(targetTab = "lockin") => setTab(targetTab)}
+          onOpenCustomize={() => setDrawerOpen(true)}
+        />
       )}
 
       {/* ---------- LOCK IN TAB ---------- */}

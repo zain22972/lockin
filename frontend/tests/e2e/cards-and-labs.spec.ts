@@ -43,6 +43,22 @@ test("always-visible Lock In checklist + Agentic Cooking Plan auto-starts timer"
   await mockApi(page);
   await page.goto("/");
 
+  // Bare / opens the on-brand Landing Page with 7-language preview & 11-product Sarvam roadmap
+  await expect(page.getByTestId("landing-page")).toBeVisible();
+  await expect(page.getByTestId("landing-sarvam-roadmap")).toContainText("Sarvam Prism");
+
+  // Switch to Kannada, Malayalam, and Telugu on the Landing Page and verify native script bubbles
+  await page.getByTestId("landing-lang-kannada").click();
+  await expect(page.getByTestId("landing-preview-bubble")).toContainText("kn-IN");
+  await page.getByTestId("landing-lang-malayalam").click();
+  await expect(page.getByTestId("landing-preview-bubble")).toContainText("ml-IN");
+  await page.getByTestId("landing-lang-telugu").click();
+  await expect(page.getByTestId("landing-preview-bubble")).toContainText("te-IN");
+  await page.getByTestId("landing-lang-hyderabadi").click();
+
+  // Enter the Lock In workspace from the Landing Page hero CTA
+  await page.getByTestId("landing-enter-app").click();
+
   // Pre-Flight Lock In Checklist is visible immediately on load
   const checklist = page.getByTestId("lockin-checklist");
   await expect(checklist).toBeVisible();
