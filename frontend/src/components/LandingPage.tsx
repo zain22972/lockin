@@ -16,6 +16,8 @@ interface Props {
   onSelectCharacter: (char: Character) => void;
   onEnterWorkspace: (targetTab?: "lockin" | "squad" | "cards" | "labs" | "roasts" | "stats") => void;
   onOpenCustomize: () => void;
+  playing?: boolean;
+  onSpeakText?: (text: string) => void;
 }
 
 interface SarvamProductItem {
@@ -188,6 +190,8 @@ export function LandingPage({
   onSelectCharacter,
   onEnterWorkspace,
   onOpenCustomize,
+  playing = false,
+  onSpeakText,
 }: Props) {
   const [previewTier, setPreviewTier] = useState<Tier>(tier);
   const [stackFilter, setStackFilter] = useState<"all" | "live" | "planned">("all");
@@ -243,8 +247,13 @@ export function LandingPage({
             >
               🃏 Browse 30 Cards ({cardsOwned}/30)
             </button>
-            <button type="button" className="btn btn-ghost" onClick={onOpenCustomize}>
-              🔑 Add Sarvam Key / Customize
+            <button
+              type="button"
+              className="btn btn-pink landing-cta-customize"
+              onClick={onOpenCustomize}
+              data-testid="landing-open-customize"
+            >
+              🎛 Customize Bot &amp; Sarvam Key
             </button>
           </div>
 
@@ -318,9 +327,22 @@ export function LandingPage({
 
           <div className="bubble landing-bubble" data-testid="landing-preview-bubble">
             <p>“{defaultBubble(language, previewTier)}”</p>
-            <span className="landing-bubble-meta">
-              {LANGUAGE_NAME[language]} · Bulbul {bulbulLanguageCode(language)}
-            </span>
+            <div className="landing-bubble-footer">
+              <span className="landing-bubble-meta">
+                {LANGUAGE_NAME[language]} · Bulbul {bulbulLanguageCode(language)}
+              </span>
+              {onSpeakText && (
+                <button
+                  type="button"
+                  className="voice-btn landing-tts-btn"
+                  onClick={() => onSpeakText(defaultBubble(language, previewTier))}
+                  disabled={playing}
+                  data-testid="landing-tts-btn"
+                >
+                  {playing ? "🔊 Speaking…" : "🔊 Hear Bot"}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </section>
@@ -477,8 +499,9 @@ export function LandingPage({
 
         <p className="muted landing-sub">
           Every project mixes Sarvam AI products for deeper capability and higher hackathon points. LOCK IN ships{" "}
-          <b>5 products live today</b> and has a concrete 3-phase engineering plan (<code>docs/SARVAM_EXPANSION_PLAN.md</code>)
-          for the remaining 6.
+          <b>{liveCount} products live today</b> (Sarvam 105B, Saaras, Bulbul, Document AI, Samvaad Voice Agent, Sarvam
+          Prism, Mayura Translate &amp; Dictate) with a roadmap (<code>docs/SARVAM_EXPANSION_PLAN.md</code>) for the
+          remaining {SARVAM_PRODUCTS.length - liveCount}.
         </p>
 
         <div className="landing-sarvam-grid">

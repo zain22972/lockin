@@ -48,7 +48,7 @@ import {
   type CheckinState,
 } from "./lib/checkins";
 import { CARD_CATALOG, awardCard, cardFromTemplate, findCatalogTemplate } from "./lib/cards";
-import { LANGUAGE_NAME, defaultBubble, normalizeLanguage, type Language } from "./lib/language";
+import { LANGUAGE_NAME, bulbulLanguageCode, defaultBubble, normalizeLanguage, type Language } from "./lib/language";
 import {
   applyMomentumEvent,
   createMomentum,
@@ -997,16 +997,43 @@ export default function App() {
 
   async function playCoach() {
     if (playing) return;
+    await speakText(result?.roast ?? bubbleText);
+  }
+
+  async function speakText(customText: string) {
+    const text = customText.trim();
+    if (playing || !text) return;
     setPlaying(true);
     setError(null);
     try {
-      const v = await roastVoice(result?.roast ?? bubbleText, language, {
+      const v = await roastVoice(text, language, {
         character,
         persona: personaFor(character),
         roastTier,
         speaker: speakerFor(character, language),
       });
-      await playBase64Wav(v.audio_base64);
+      const canUseBrowserSpeech =
+        typeof window !== "undefined" &&
+        "speechSynthesis" in window &&
+        typeof SpeechSynthesisUtterance !== "undefined";
+      if (v.source !== "sarvam" && canUseBrowserSpeech) {
+        await new Promise<void>((resolve) => {
+          try {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = bulbulLanguageCode(language);
+            utter.rate = 1.02;
+            utter.pitch = character === "female" ? 1.12 : 0.94;
+            utter.onend = () => resolve();
+            utter.onerror = () => resolve();
+            window.speechSynthesis.speak(utter);
+          } catch {
+            resolve();
+          }
+        });
+      } else {
+        await playBase64Wav(v.audio_base64);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not play coach voice.");
     } finally {
@@ -1371,7 +1398,7 @@ export default function App() {
             aria-haspopup="dialog"
             data-testid="open-drawer"
           >
-            🎛 Customize
+            🎛 Customize Bot
           </button>
         </div>
       </header>
@@ -1431,6 +1458,8 @@ export default function App() {
           onSelectCharacter={(char) => patchSettings({ character: char })}
           onEnterWorkspace={(targetTab = "lockin") => setTab(targetTab)}
           onOpenCustomize={() => setDrawerOpen(true)}
+          playing={playing}
+          onSpeakText={(txt) => void speakText(txt)}
         />
       )}
 
@@ -1720,6 +1749,8 @@ export default function App() {
           timerPhase={timerPhase}
           onRoomChange={handleCoopRoomChange}
           onToast={showPlainToast}
+          playing={playing}
+          onSpeakText={(txt) => void speakText(txt)}
         />
       )}
 
@@ -1931,7 +1962,22 @@ export default function App() {
                     <p>{activeCard.unlockHint ?? "Complete Lock In sessions, checklists, Teach Back, or Co-op sprints."}</p>
                   </div>
                 ) : (
-                  <ShareRow text={cardShareText(activeCard)} onToast={showPlainToast} />
+                  <>
+                    <button
+                      type="button"
+                      className="voice-btn card-tts-btn"
+                      onClick={() =>
+                        void speakText(
+                          `${activeCard.name}. ${activeCard.rarity} ${activeCard.type} card, ${activeCard.hp} HP. Moves: ${activeCard.moves.join(", ")}. ${activeCard.tagline}`,
+                        )
+                      }
+                      disabled={playing}
+                      data-testid="card-tts-btn"
+                    >
+                      {playing ? "🔊 Speaking Card…" : "🔊 Read Card Aloud"}
+                    </button>
+                    <ShareRow text={cardShareText(activeCard)} onToast={showPlainToast} />
+                  </>
                 )}
                 <button type="button" className="btn btn-neon" onClick={closeActiveCard}>
                   {cardModalMode === "inspect" ? "BACK TO BINDER" : "ADD TO BINDER ✓"}
@@ -2010,7 +2056,8 @@ export default function App() {
       {toast && <div className="toast">{toast}</div>}
 
       <footer className="footer">
-        LOCK IN · Stop larping. Lock in. · Sarvam 105B + Saaras + Bulbul
+        LOCK IN · Stop larping. Lock in. · 8/11 Sarvam AI Products Live (105B + Saaras + Bulbul + Vision + Prism +
+        Mayura + Dictate)
       </footer>
     </div>
   );

@@ -26,6 +26,8 @@ interface CoopRoomPanelProps {
   timerPhase: "idle" | "running" | "paused" | "completed";
   onRoomChange: (room: CoopRoomResponse | null, memberId: string | null) => void;
   onToast: (msg: string) => void;
+  playing?: boolean;
+  onSpeakText?: (text: string) => void;
 }
 
 const QUICK_NUDGES = [
@@ -49,6 +51,8 @@ export function CoopRoomPanel({
   timerPhase,
   onRoomChange,
   onToast,
+  playing = false,
+  onSpeakText,
 }: CoopRoomPanelProps) {
   const [displayName, setDisplayName] = useState("Zain");
   const [joinCode, setJoinCode] = useState(initialRoomCode ?? "");
@@ -56,12 +60,23 @@ export function CoopRoomPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [autoTranslate, setAutoTranslate] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const [lastSpokenNudgeId, setLastSpokenNudgeId] = useState<string | null>(null);
   const [translatingNudges, setTranslatingNudges] = useState(false);
   const [translatedMap, setTranslatedMap] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (initialRoomCode && !joinCode) setJoinCode(initialRoomCode);
   }, [initialRoomCode, joinCode]);
+
+  useEffect(() => {
+    if (!autoSpeak || !onSpeakText || !room || room.nudges.length === 0) return;
+    const latest = room.nudges[room.nudges.length - 1];
+    if (!latest || latest.id === lastSpokenNudgeId) return;
+    setLastSpokenNudgeId(latest.id);
+    const spoken = (autoTranslate && translatedMap[latest.id]) || latest.text;
+    onSpeakText(`${latest.sender} says: ${spoken}`);
+  }, [autoSpeak, autoTranslate, lastSpokenNudgeId, onSpeakText, room, translatedMap]);
 
   useEffect(() => {
     if (!autoTranslate || !room || room.nudges.length === 0) return;
@@ -380,19 +395,37 @@ export function CoopRoomPanel({
           <section className="panel">
             <div className="result-head">
               <h3 className="section-title">SQUAD NUDGES</h3>
-              <button
-                type="button"
-                className={`btn ${autoTranslate ? "btn-neon" : "btn-ghost"} mayura-toggle-btn`}
-                onClick={() => setAutoTranslate((prev) => !prev)}
-                data-testid="coop-translate-toggle"
-              >
-                🌐{" "}
-                {autoTranslate
-                  ? translatingNudges
-                    ? "Translating…"
-                    : `Mayura → ${LANGUAGE_NAME[language]} ✓`
-                  : `Translate → ${LANGUAGE_NAME[language]}`}
-              </button>
+              <div className="coop-nudge-tools">
+                {onSpeakText && (
+                  <button
+                    type="button"
+                    className={`btn ${autoSpeak ? "btn-neon" : "btn-ghost"} mayura-toggle-btn`}
+                    onClick={() => {
+                      const next = !autoSpeak;
+                      setAutoSpeak(next);
+                      if (next && room.nudges.length > 0) {
+                        setLastSpokenNudgeId(room.nudges[room.nudges.length - 1].id);
+                      }
+                    }}
+                    data-testid="coop-tts-toggle"
+                  >
+                    🔊 {autoSpeak ? "Auto-Speak ON" : "Auto-Speak"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`btn ${autoTranslate ? "btn-neon" : "btn-ghost"} mayura-toggle-btn`}
+                  onClick={() => setAutoTranslate((prev) => !prev)}
+                  data-testid="coop-translate-toggle"
+                >
+                  🌐{" "}
+                  {autoTranslate
+                    ? translatingNudges
+                      ? "Translating…"
+                      : `Mayura → ${LANGUAGE_NAME[language]} ✓`
+                    : `Translate → ${LANGUAGE_NAME[language]}`}
+                </button>
+              </div>
             </div>
             <div className="coop-quick-nudges">
               {QUICK_NUDGES.map((msg) => (
@@ -429,22 +462,40 @@ export function CoopRoomPanel({
               </button>
             </div>
             <ul className="coop-nudge-feed" data-testid="coop-nudge-feed">
-              {room.nudges.map((n) => (
-                <li key={n.id} className={`coop-nudge-item kind-${n.kind}`}>
-                  <b>{n.sender}</b>:{" "}
-                  {autoTranslate && translatedMap[n.id] ? (
-                    <>
-                      <span>{translatedMap[n.id]}</span>
-                      <span className="mayura-pill">mayura:v1</span>
-                      {translatedMap[n.id] !== n.text && (
-                        <span className="muted mayura-orig"> ({n.text})</span>
+              {room.nudges.map((n) => {
+                const displayNudge = autoTranslate && translatedMap[n.id] ? translatedMap[n.id] : n.text;
+                return (
+                  <li key={n.id} className={`coop-nudge-item kind-${n.kind}`}>
+                    <div className="coop-nudge-body">
+                      <b>{n.sender}</b>:{" "}
+                      {autoTranslate && translatedMap[n.id] ? (
+                        <>
+                          <span>{translatedMap[n.id]}</span>
+                          <span className="mayura-pill">mayura:v1</span>
+                          {translatedMap[n.id] !== n.text && (
+                            <span className="muted mayura-orig"> ({n.text})</span>
+                          )}
+                        </>
+                      ) : (
+                        n.text
                       )}
-                    </>
-                  ) : (
-                    n.text
-                  )}
-                </li>
-              ))}
+                    </div>
+                    {onSpeakText && (
+                      <button
+                        type="button"
+                        className="coop-nudge-speak-btn"
+                        onClick={() => onSpeakText(`${n.sender} says: ${displayNudge}`)}
+                        disabled={playing}
+                        aria-label={`Speak nudge from ${n.sender}`}
+                        title="Read aloud with Bulbul TTS"
+                        data-testid="coop-nudge-speak"
+                      >
+                        🔊
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         </>

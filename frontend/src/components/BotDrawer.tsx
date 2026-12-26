@@ -15,6 +15,7 @@ import { LANGUAGES, LANGUAGE_LABEL } from "../lib/language";
 import { useDialogFocus } from "../lib/useDialogFocus";
 import type { AppSettings, BotWardrobe } from "../lib/storage";
 import type { Character, Tier } from "../types";
+import { Mascot } from "./Mascot";
 
 interface Props {
   open: boolean;
@@ -111,9 +112,9 @@ export function BotDrawer({
       >
         <header className="drawer-head">
           <div>
-            <div className="drawer-kicker">CUSTOMIZE</div>
+            <div className="drawer-kicker">BOT STUDIO · LIVE PREVIEW</div>
             <h2 id="drawer-title" className="drawer-title">
-              Bot drawer
+              Customize Your Coach
             </h2>
           </div>
           <button type="button" className="drawer-close" onClick={onClose} aria-label="Close customization drawer">
@@ -121,7 +122,35 @@ export function BotDrawer({
           </button>
         </header>
 
-        <div className="drawer-body">
+        <div className="customize-modal-grid">
+          <div className={`customize-preview-col tier-${tier}`}>
+            <div className="customize-preview-stage">
+              <Mascot
+                tier={tier}
+                character={character}
+                customization={look}
+                animation="idle"
+                className="mascot customize-preview-mascot"
+              />
+            </div>
+            <div className="customize-preview-meta">
+              <strong>{PERSONAS[character].label}</strong>
+              <span className="muted">
+                {LANGUAGE_LABEL[settings.language]} · Bulbul <code>{speakerFor(character, settings.language)}</code>
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-neon customize-preview-voice"
+              onClick={onPreviewVoice}
+              disabled={playing}
+              data-testid="customize-preview-voice"
+            >
+              {playing ? "🔊 Speaking…" : "🔊 Preview Coach Voice"}
+            </button>
+          </div>
+
+          <div className="drawer-body">
           <section className="drawer-section" aria-labelledby="drawer-bot-title">
             <h3 className="drawer-subtitle" id="drawer-bot-title">
               Character
@@ -397,6 +426,7 @@ export function BotDrawer({
               <Stepper label="🔥 Streak" value={demo.streak} onChange={demo.onStreak} />
             </div>
           </section>
+          </div>
         </div>
       </aside>
     </div>
