@@ -49,6 +49,7 @@ import {
 } from "./lib/checkins";
 import { CARD_CATALOG, awardCard, cardFromTemplate, findCatalogTemplate } from "./lib/cards";
 import { LANGUAGE_NAME, bulbulLanguageCode, defaultBubble, normalizeLanguage, type Language } from "./lib/language";
+import { speakWithBrowser } from "./lib/tts";
 import {
   applyMomentumEvent,
   createMomentum,
@@ -1005,6 +1006,7 @@ export default function App() {
     if (playing || !text) return;
     setPlaying(true);
     setError(null);
+    let spoke = false;
     try {
       const v = await roastVoice(text, language, {
         character,
@@ -1012,31 +1014,20 @@ export default function App() {
         roastTier,
         speaker: speakerFor(character, language),
       });
-      const canUseBrowserSpeech =
-        typeof window !== "undefined" &&
-        "speechSynthesis" in window &&
-        typeof SpeechSynthesisUtterance !== "undefined";
-      if (v.source !== "sarvam" && canUseBrowserSpeech) {
-        await new Promise<void>((resolve) => {
-          try {
-            window.speechSynthesis.cancel();
-            const utter = new SpeechSynthesisUtterance(text);
-            utter.lang = bulbulLanguageCode(language);
-            utter.rate = 1.02;
-            utter.pitch = character === "female" ? 1.12 : 0.94;
-            utter.onend = () => resolve();
-            utter.onerror = () => resolve();
-            window.speechSynthesis.speak(utter);
-          } catch {
-            resolve();
-          }
-        });
-      } else {
+      // Real Bulbul audio (LIVE or BYOK) always wins — it is the natural male/female coach voice.
+      if (v.source && v.source !== "mock") {
         await playBase64Wav(v.audio_base64);
+        spoke = true;
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not play coach voice.");
-    } finally {
+      /* fall through to browser voice below */
+      if (!(e instanceof Error)) setError("Could not play coach voice.");
+    }
+    if (!spoke) {
+      // Mock / offline mode: speak with the best gender-matched voice the browser offers.
+      await speakWithBrowser(text, bulbulLanguageCode(language), character);
+    }
+    {
       setPlaying(false);
     }
   }

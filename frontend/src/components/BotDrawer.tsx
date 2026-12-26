@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getSessionSarvamKey, setSessionSarvamKey } from "../api";
 import {
   AURA_COLORS,
@@ -84,9 +84,25 @@ export function BotDrawer({
   demo,
 }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
   useDialogFocus(open, panelRef, onClose);
   const [apiKeyDraft, setApiKeyDraft] = useState(() => getSessionSarvamKey());
   const [apiKeySaved, setApiKeySaved] = useState(() => Boolean(getSessionSarvamKey()));
+
+  // Dynamic layout: measure the modal itself (not the window) so it reflows correctly when zoomed or split-screen.
+  useEffect(() => {
+    if (!open) return;
+    const el = gridRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = (w: number) => setCompact(w < 760);
+    measure(el.getBoundingClientRect().width);
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) measure(entry.contentRect.width);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [open]);
   if (!open) return null;
 
   const character: Character = settings.character;
@@ -122,7 +138,7 @@ export function BotDrawer({
           </button>
         </header>
 
-        <div className="customize-modal-grid">
+        <div ref={gridRef} className={`customize-modal-grid ${compact ? "is-compact" : ""}`}>
           <div className={`customize-preview-col tier-${tier}`}>
             <div className="customize-preview-stage">
               <Mascot
