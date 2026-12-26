@@ -43,6 +43,18 @@ test("always-visible Lock In checklist + Agentic Cooking Plan auto-starts timer"
   await mockApi(page);
   await page.goto("/");
 
+  // First visit to bare / opens the Guided Onboarding Tour pop-up with Next & Skip options
+  await expect(page.getByTestId("onboarding-tour")).toBeVisible();
+  await page.getByTestId("tour-next").click();
+  await expect(page.getByTestId("onboarding-tour")).toContainText("STEP 2 OF 5");
+  await page.getByTestId("tour-skip").click();
+  await expect(page.getByTestId("onboarding-tour")).toBeHidden();
+
+  // Guide button in the top bar can reopen the tour anytime
+  await page.getByTestId("open-guide").click();
+  await expect(page.getByTestId("onboarding-tour")).toBeVisible();
+  await page.getByTestId("tour-skip").click();
+
   // Bare / opens the on-brand Landing Page with 7-language preview & 11-product Sarvam roadmap
   await expect(page.getByTestId("landing-page")).toBeVisible();
   await expect(page.getByTestId("landing-sarvam-roadmap")).toContainText("Sarvam Prism");
@@ -119,6 +131,12 @@ test("sarvam labs document ai and voice agent skeletons work end-to-end", async 
   await expect(page.getByTestId("sarvam-labs")).toBeVisible();
 
   // Document AI skeleton parse -> send suggested task to Lock In
+  await page.getByTestId("doc-ai-file-input").setInputFiles({
+    name: "DBMS_Unit3.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("DBMS Unit 3\n1. First Normal Form removes repeating groups.\n2. BCNF eliminates partial dependencies."),
+  });
+  await expect(page.getByTestId("doc-ai-dropzone")).toContainText("DBMS_Unit3.txt");
   await page.getByTestId("doc-ai-run").click();
   await expect(page.getByTestId("doc-ai-output")).toBeVisible();
   await expect(page.getByTestId("doc-ai-output")).toContainText("docai_mock_e2e01");

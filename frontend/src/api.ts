@@ -141,6 +141,7 @@ export function voiceBlobSupported(): boolean {
 export function submitDocAiParse(opts: {
   file?: File | null;
   sampleName?: string;
+  pastedText?: string;
   language: string;
   outputFormat: DocAiOutputFormat;
   contentType: DocAiContentType;
@@ -150,6 +151,9 @@ export function submitDocAiParse(opts: {
     form.append("file", opts.file, opts.file.name);
   } else {
     form.append("sample_name", opts.sampleName || "RAG_Embeddings_Notes.pdf");
+  }
+  if (opts.pastedText && opts.pastedText.trim()) {
+    form.append("pasted_text", opts.pastedText.trim());
   }
   form.append("language", opts.language);
   form.append("output_format", opts.outputFormat);

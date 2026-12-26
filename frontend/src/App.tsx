@@ -17,6 +17,7 @@ import { CoopRoomPanel } from "./components/CoopRoomPanel";
 import { DEFAULT_PREFLIGHT_ITEMS, LockInChecklist, type PreflightItem } from "./components/LockInChecklist";
 import { LandingPage } from "./components/LandingPage";
 import { Mascot, type MascotAnimation } from "./components/Mascot";
+import { OnboardingTour } from "./components/OnboardingTour";
 import { RoastCenter } from "./components/RoastCenter";
 import { RoastToast, type ActiveRoastToast } from "./components/RoastToast";
 import { SarvamLabsPanel } from "./components/SarvamLabsPanel";
@@ -433,6 +434,25 @@ export default function App() {
   const [teachBackPassed, setTeachBackPassed] = useState(false);
   const [teachBackOpen, setTeachBackOpen] = useState(false);
   const [bossFightOpen, setBossFightOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    // Auto-show the guided walkthrough once on first visit to the bare site URL (not deep-linked tabs or seeded tests)
+    if (window.location.search.trim().length > 0) return false;
+    try {
+      return window.localStorage.getItem("lockin_tour_seen_v1") !== "1";
+    } catch {
+      return false;
+    }
+  });
+
+  function closeTour() {
+    setTourOpen(false);
+    try {
+      window.localStorage.setItem("lockin_tour_seen_v1", "1");
+    } catch {
+      /* ignore storage errors */
+    }
+  }
   const [bossFightRound, setBossFightRound] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -1337,6 +1357,15 @@ export default function App() {
           </span>
           <button
             type="button"
+            className="customize-btn guide-btn"
+            onClick={() => setTourOpen(true)}
+            aria-haspopup="dialog"
+            data-testid="open-guide"
+          >
+            ❓ Guide
+          </button>
+          <button
+            type="button"
             className="customize-btn"
             onClick={() => setDrawerOpen(true)}
             aria-haspopup="dialog"
@@ -1961,6 +1990,12 @@ export default function App() {
         round={bossFightRound + 1}
         onComplete={handleBossFightComplete}
         onClose={() => setBossFightOpen(false)}
+      />
+
+      <OnboardingTour
+        open={tourOpen}
+        onClose={closeTour}
+        onJumpToTab={(nextTab) => setTab(nextTab)}
       />
 
       {roastToast && (

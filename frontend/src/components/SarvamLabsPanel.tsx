@@ -54,6 +54,10 @@ export function SarvamLabsPanel({
 }: SarvamLabsPanelProps) {
   /* ----- Document AI skeleton state ----- */
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [docInputMode, setDocInputMode] = useState<"upload" | "paste">("upload");
+  const [pastedDocText, setPastedDocText] = useState("");
+  const [dragActive, setDragActive] = useState(false);
+  const [docViewMode, setDocViewMode] = useState<"preview" | "markdown">("preview");
   const [sampleName, setSampleName] = useState(SAMPLE_DOCS[0]);
   const [docLang, setDocLang] = useState("en-IN");
   const [docFormat, setDocFormat] = useState<DocAiOutputFormat>("md");
@@ -106,17 +110,48 @@ export function SarvamLabsPanel({
     setDocError(null);
     try {
       const job = await submitDocAiParse({
-        file: selectedFile,
+        file: docInputMode === "upload" ? selectedFile : null,
         sampleName,
+        pastedText: docInputMode === "paste" ? pastedDocText : "",
         language: docLang,
         outputFormat: docFormat,
         contentType: docContentType,
       });
       setDocJob(job);
-      const status = await getDocAiStatus(job.job_id);
-      setDocStatus(status);
-      const results = await getDocAiResults(job.job_id, docFormat);
-      setDocResults(results);
+      // Prefer inline extracted content (stateless/serverless-safe) and enrich with /results if needed.
+      if (job.markdown && job.markdown.trim()) {
+        setDocStatus({
+          job_id: job.job_id,
+          status: "completed",
+          pipeline: "parse",
+          model: job.model,
+          usage: { pages_processed: job.pages ?? 1 },
+          documents: [{ filename: job.filename, status: "completed" }],
+          source: job.source,
+          skeleton: job.skeleton,
+        });
+        setDocResults({
+          job_id: job.job_id,
+          status: "completed",
+          type: "digitise",
+          output_format: job.output_format,
+          model: job.model,
+          filename: job.filename,
+          markdown: job.markdown,
+          blocks: job.blocks ?? [],
+          checklist_steps: job.checklist_steps ?? [],
+          suggested_task: job.suggested_task || `Study ${job.filename}`,
+          pages: job.pages ?? 1,
+          word_count: job.word_count ?? job.markdown.split(/\s+/).length,
+          source: job.source,
+          skeleton: job.skeleton,
+        });
+      } else {
+        const status = await getDocAiStatus(job.job_id);
+        setDocStatus(status);
+        const results = await getDocAiResults(job.job_id, docFormat);
+        setDocResults(results);
+      }
       setDocTranslated(null);
     } catch (err) {
       setDocError(err instanceof Error ? err.message : "Document AI parse failed");
@@ -215,29 +250,98 @@ export function SarvamLabsPanel({
         <section className="panel labs-card" data-testid="doc-ai-panel">
           <div className="labs-card-head">
             <div>
-              <span className="labs-badge badge-cyan">SKELETON · DOCUMENT AI</span>
+              <span className="labs-badge badge-cyan">LIVE · DOCUMENT AI</span>
               <h3 className="labs-card-title">Notes / PDF → Lock In</h3>
             </div>
             <code className="labs-model-tag">sarvam-vision-v1</code>
           </div>
 
           <p className="muted labs-desc">
-            Maps directly to <code>POST /doc-ai/v1/job/parse</code>, <code>/status</code>, and <code>/results</code>{" "}
-            using <code>api-subscription-key</code>. Upload a real PDF/DOCX/TXT/MD/image (real text is extracted
-            locally even without credits; add your Sarvam key in <b>Customize</b> for live <code>sarvam-vision-v1</code>).
+            Upload any real <b>PDF, DOCX, TXT, MD, CSV, or HTML</b> file (or paste notes) to extract and view your
+            actual document content, translate it with <b>Mayura</b>, and turn it into Lock In steps. Add your Sarvam
+            key in <b>Customize</b> for live <code>sarvam-vision-v1</code> OCR on scanned/handwritten pages.
           </p>
 
           <div className="labs-form">
-            <label className="labs-field">
-              <span>Upload document (PDF, DOCX, TXT, MD, PNG, JPG)</span>
-              <input
-                type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.docx,.txt,.md,.zip"
-                onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-              />
-            </label>
+            <div className="doc-mode-switch" role="tablist" aria-label="Document input mode">
+              <button
+                type="button"
+                className={`filter-chip ${docInputMode === "upload" ? "active" : ""}`}
+                onClick={() => setDocInputMode("upload")}
+              >
+                📁 Upload File
+              </button>
+              <button
+                type="button"
+                className={`filter-chip ${docInputMode === "paste" ? "active" : ""}`}
+                onClick={() => setDocInputMode("paste")}
+              >
+                📝 Paste Notes
+              </button>
+            </div>
 
-            {!selectedFile && (
+            {docInputMode === "upload" ? (
+              <label
+                className={`doc-dropzone ${dragActive ? "dragging" : ""} ${selectedFile ? "has-file" : ""}`}
+                data-testid="doc-ai-dropzone"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragActive(true);
+                }}
+                onDragLeave={() => setDragActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragActive(false);
+                  const dropped = e.dataTransfer.files?.[0] ?? null;
+                  if (dropped) setSelectedFile(dropped);
+                }}
+              >
+                <input
+                  type="file"
+                  className="doc-file-hidden"
+                  data-testid="doc-ai-file-input"
+                  accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.docx,.txt,.md,.csv,.json,.html,.htm,.rtf,.zip"
+                  onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                />
+                {selectedFile ? (
+                  <div className="doc-file-pill">
+                    <span>
+                      📄 <b>{selectedFile.name}</b> ({Math.max(1, Math.round(selectedFile.size / 1024))} KB)
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost doc-clear-btn"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setSelectedFile(null);
+                      }}
+                    >
+                      ✕ Remove
+                    </button>
+                  </div>
+                ) : (
+                  <div className="doc-dropzone-empty">
+                    <span className="doc-drop-icon">⬆️</span>
+                    <strong>Drop your PDF, DOCX, TXT, or MD file here</strong>
+                    <span className="muted">or click to browse your device (up to 15 MB)</span>
+                  </div>
+                )}
+              </label>
+            ) : (
+              <label className="labs-field">
+                <span>Paste your study notes, syllabus, or article text</span>
+                <textarea
+                  className="dictate-textarea"
+                  rows={4}
+                  value={pastedDocText}
+                  onChange={(e) => setPastedDocText(e.target.value)}
+                  placeholder="Paste chapter headings, lecture notes, or assignment prompt here…"
+                  data-testid="doc-ai-paste-input"
+                />
+              </label>
+            )}
+
+            {docInputMode === "upload" && !selectedFile && (
               <div className="labs-field">
                 <span>Or pick a sample syllabus</span>
                 <div className="sample-chips">
@@ -300,7 +404,13 @@ export function SarvamLabsPanel({
               disabled={docLoading}
               data-testid="doc-ai-run"
             >
-              {docLoading ? "Parsing job…" : "📄 Run Document AI Skeleton"}
+              {docLoading
+                ? "Extracting content…"
+                : selectedFile
+                  ? `📄 Extract & View “${selectedFile.name}”`
+                  : docInputMode === "paste" && pastedDocText.trim()
+                    ? "📄 Extract Pasted Notes"
+                    : "📄 Parse Document"}
             </button>
           </div>
 
@@ -310,17 +420,56 @@ export function SarvamLabsPanel({
             <div className="labs-output" data-testid="doc-ai-output">
               <div className="labs-meta-row">
                 <span>
-                  Job: <code>{docJob.job_id}</code>
+                  File: <b>{docResults.filename}</b>
                 </span>
                 <span>
                   Status: <b>{docStatus?.status ?? docResults.status}</b>
                 </span>
                 <span>
-                  Source: <b>{docResults.source}</b>
+                  Job: <code>{docJob.job_id}</code>
                 </span>
+                <span>
+                  Source: <b>{docResults.source === "local-extract" ? "Real File Extract ✓" : docResults.source}</b>
+                </span>
+                {docResults.word_count ? (
+                  <span>
+                    Words: <b>{docResults.word_count}</b>
+                  </span>
+                ) : null}
               </div>
 
-              <pre className="labs-code">{docResults.markdown}</pre>
+              <div className="doc-view-tabs">
+                <button
+                  type="button"
+                  className={`filter-chip ${docViewMode === "preview" ? "active" : ""}`}
+                  onClick={() => setDocViewMode("preview")}
+                >
+                  👁 Extracted Content ({docResults.blocks.length} blocks)
+                </button>
+                <button
+                  type="button"
+                  className={`filter-chip ${docViewMode === "markdown" ? "active" : ""}`}
+                  onClick={() => setDocViewMode("markdown")}
+                >
+                  # Raw Markdown
+                </button>
+              </div>
+
+              {docViewMode === "preview" && docResults.blocks.length > 0 ? (
+                <div className="doc-preview-blocks" data-testid="doc-ai-preview">
+                  {docResults.blocks.map((blk, idx) => (
+                    <div key={blk.block_id ?? idx} className={`doc-block doc-block-${blk.label ?? "paragraph"}`}>
+                      {blk.label === "section_header" ? (
+                        <h4>{blk.text}</h4>
+                      ) : (
+                        <p>{blk.text}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <pre className="labs-code">{docResults.markdown}</pre>
+              )}
 
               {docTranslated && (
                 <div className="mayura-doc-box" data-testid="doc-ai-translated">
@@ -332,9 +481,19 @@ export function SarvamLabsPanel({
               )}
 
               <div className="labs-action-bar">
+                {onLaunchChecklist && docResults.checklist_steps && docResults.checklist_steps.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-gold"
+                    onClick={() => onLaunchChecklist(docResults.suggested_task, docResults.checklist_steps!)}
+                    data-testid="doc-ai-load-checklist"
+                  >
+                    ✅ Load Steps into Lock In →
+                  </button>
+                )}
                 <button
                   type="button"
-                  className="btn btn-gold"
+                  className="btn btn-ghost"
                   onClick={() => onSendTaskToLockIn(docResults.suggested_task)}
                   data-testid="doc-ai-send-task"
                 >

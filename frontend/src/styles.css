@@ -6193,3 +6193,237 @@ body {
   font-size: 13px;
   color: var(--neon);
 }
+
+/* ======================================================================
+   PART 10 — Real Document AI Dropzone & Guided Onboarding Tour Modal
+   ====================================================================== */
+
+.guide-btn {
+  background: var(--panel-2);
+  color: var(--cyan);
+  border-color: var(--cyan);
+}
+
+.doc-mode-switch,
+.doc-view-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.doc-dropzone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 14px;
+  border-radius: 14px;
+  border: 2.5px dashed rgba(53, 224, 255, 0.55);
+  background: rgba(53, 224, 255, 0.06);
+  cursor: pointer;
+  text-align: center;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.doc-dropzone:hover,
+.doc-dropzone.dragging {
+  background: rgba(53, 224, 255, 0.14);
+  border-color: var(--neon);
+}
+
+.doc-dropzone.has-file {
+  border-style: solid;
+  border-color: var(--green);
+  background: rgba(61, 255, 168, 0.08);
+}
+
+.doc-file-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.doc-dropzone-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.doc-drop-icon {
+  font-size: 24px;
+}
+
+.doc-file-pill {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.doc-clear-btn {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+.doc-preview-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 12px;
+  background: #070712;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+}
+
+.doc-block h4 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  color: var(--neon);
+  letter-spacing: 0.3px;
+}
+
+.doc-block p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #e8e8ff;
+}
+
+.doc-block-list_item p {
+  padding-left: 10px;
+  border-left: 3px solid var(--cyan);
+}
+
+/* Guided Tour Modal */
+.tour-dialog {
+  max-width: 510px;
+  box-shadow: 0 0 0 3px var(--neon), 8px 8px 0 #000;
+}
+
+.tour-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tour-step-badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  color: #101400;
+  background: var(--neon);
+  border: 2px solid #000;
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+
+.tour-skip-link {
+  background: transparent;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.tour-skip-link:hover {
+  color: #fff;
+  border-color: var(--pink);
+}
+
+.tour-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.tour-emoji {
+  font-size: 36px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.tour-title {
+  font-size: 24px;
+}
+
+.tour-summary {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #e4e4ff;
+}
+
+.tour-bullets {
+  margin: 4px 0;
+  padding: 10px 12px 10px 26px;
+  border-radius: 12px;
+  background: var(--panel-2);
+  border: 2px solid #000;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.8px;
+  line-height: 1.45;
+  color: #f0f0ff;
+}
+
+.tour-jump-btn {
+  align-self: flex-start;
+  padding: 8px 13px;
+  font-size: 12.5px;
+}
+
+.tour-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 4px 0;
+}
+
+.tour-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 2px solid #000;
+  background: rgba(255, 255, 255, 0.25);
+  padding: 0;
+  cursor: pointer;
+  transition: width 0.16s ease, background 0.16s ease;
+}
+
+.tour-dot.active {
+  width: 26px;
+  background: var(--neon);
+}
+
+.tour-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.tour-footer .btn {
+  flex: 1 1 0;
+}

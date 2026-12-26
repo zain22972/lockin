@@ -61,6 +61,12 @@ export interface DocAiParseResponse {
   endpoint: string;
   source: string;
   skeleton: boolean;
+  markdown?: string;
+  blocks?: DocAiBlock[];
+  checklist_steps?: string[];
+  suggested_task?: string;
+  pages?: number;
+  word_count?: number;
 }
 
 export interface DocAiStatusResponse {
@@ -92,7 +98,10 @@ export interface DocAiResultsResponse {
   filename: string;
   markdown: string;
   blocks: DocAiBlock[];
+  checklist_steps?: string[];
   suggested_task: string;
+  pages?: number;
+  word_count?: number;
   source: string;
   skeleton: boolean;
 }
