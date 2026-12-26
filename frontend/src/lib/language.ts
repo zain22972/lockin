@@ -113,6 +113,27 @@ export const DEFAULT_BUBBLES: Record<Language, Record<BubbleTier, string>> = {
   },
 };
 
-export function defaultBubble(language: Language, tier: BubbleTier): string {
-  return DEFAULT_BUBBLES[normalizeLanguage(language)][tier];
+const FEMALE_SALUTATIONS: Array<[RegExp, string]> = [
+  [/\bBro(?=[,.…!?']|\s|$)/g, "Bestie"],
+  [/\bbro(?=[,.…!?']|\s|$)/g, "bestie"],
+  [/\bbhai(?=[,.…!?']|\s|$)/gi, "behen"],
+  [/\bdude(?=[,.…!?']|\s|$)/gi, "girlie"],
+  [/ಮಚ್ಚಾ/g, "ಗೆಳತಿ"],
+  [/മച്ചാനേ|മച്ചാ/g, "കുട്ടീ"],
+  [/మావా/g, "పిల్లా"],
+  [/ಬ್ರೋ/g, "ಗೆಳತಿ"],
+  [/బ్రో/g, "పిల్లా"],
+  [/भई/g, "दीदी"],
+];
+
+/** Female coach: swap male-only salutations (Bro / bhai / macha / maava) for gender-matching ones. */
+export function genderSalutation(text: string, character: "male" | "female" = "male"): string {
+  if (character !== "female" || !text) return text;
+  let out = text;
+  for (const [re, repl] of FEMALE_SALUTATIONS) out = out.replace(re, repl);
+  return out;
+}
+
+export function defaultBubble(language: Language, tier: BubbleTier, character: "male" | "female" = "male"): string {
+  return genderSalutation(DEFAULT_BUBBLES[normalizeLanguage(language)][tier], character);
 }

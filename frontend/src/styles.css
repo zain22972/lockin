@@ -6694,3 +6694,560 @@ body {
     overflow-y: visible;
   }
 }
+
+/* ======================================================================
+   PART 12 — Judge-risk fixes: honest badges, mini timer, toast queue,
+   boss verdict, challenge links, ledger
+   ====================================================================== */
+
+.source-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 9px 3px 4px;
+  border-radius: 999px;
+  border: 2px solid #000;
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 11.5px;
+  font-weight: 800;
+  vertical-align: middle;
+  line-height: 1.25;
+}
+
+.source-badge.src-compact {
+  padding: 2px 7px 2px 3px;
+  font-size: 10.5px;
+}
+
+.src-prefix {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.src-tag {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #222;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.src-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.src-live .src-tag,
+.mode-live .mode-dot {
+  background: var(--green);
+  color: #05240f;
+}
+.src-byok .src-tag,
+.mode-byok .mode-dot {
+  background: var(--cyan);
+  color: #03222b;
+}
+.src-local .src-tag {
+  background: var(--neon);
+  color: #1a2000;
+}
+.src-browser .src-tag {
+  background: var(--purple, #b98cff);
+  color: #1b0b2e;
+}
+.src-mock .src-tag,
+.mode-mock .mode-dot {
+  background: var(--gold);
+  color: #2a1c00;
+}
+.src-mock .src-label {
+  color: var(--gold);
+}
+.src-fallback .src-tag,
+.mode-unknown .mode-dot {
+  background: #555;
+  color: #fff;
+}
+
+.mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 2px solid #000;
+  background: var(--panel-2);
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.mode-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #777;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.mode-live {
+  color: var(--green);
+}
+.mode-byok {
+  color: var(--cyan);
+}
+.mode-mock {
+  color: var(--gold);
+}
+
+.pill-flash {
+  animation: pillFlash 0.9s ease-out;
+}
+
+@keyframes pillFlash {
+  0% {
+    transform: scale(1.28);
+    box-shadow: 0 0 0 4px rgba(212, 255, 63, 0.55);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: none;
+  }
+}
+
+/* ---------- app-level mini timer ---------- */
+.mini-timer {
+  position: sticky;
+  top: 8px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 9px 10px 12px 10px;
+  border-radius: 16px;
+  border: 3px solid #000;
+  box-shadow: 4px 4px 0 #000;
+  background: #0d2a14;
+  overflow: hidden;
+}
+
+.mini-timer.is-paused {
+  background: #2a1a06;
+}
+
+.mini-timer-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  padding: 0;
+}
+
+.mini-timer-clock {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 900;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-timer-label {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: var(--green);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.is-paused .mini-timer-label {
+  color: var(--orange);
+}
+
+.mini-timer-toggle {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 2.5px solid #000;
+  background: var(--neon);
+  color: #111;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 #000;
+}
+
+.mini-timer-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.mini-timer-fill {
+  height: 100%;
+  background: var(--neon);
+  transition: width 0.3s linear;
+}
+
+/* ---------- toast queue ---------- */
+.toast-stack {
+  position: fixed;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: min(92vw, 460px);
+  pointer-events: none;
+}
+
+.toast-stack .toast {
+  pointer-events: auto;
+}
+
+.toast-queued {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(20, 20, 34, 0.92);
+  border: 2px solid #000;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  opacity: 0.75;
+}
+
+.toast-error {
+  background: #3a0d12;
+  border-color: #000;
+  color: #ffd7d7;
+}
+
+/* ---------- boss fight verdict ---------- */
+.boss-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 2.5px solid #000;
+  box-shadow: 4px 4px 0 #000;
+  background: var(--panel-2);
+}
+
+.boss-verdict.verdict-strong {
+  border-color: var(--green);
+}
+.boss-verdict.verdict-weak {
+  border-color: var(--orange);
+}
+
+.boss-verdict-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.boss-verdict-score {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 40px;
+  line-height: 1;
+  color: var(--neon);
+  text-shadow: 2px 2px 0 #000;
+}
+
+.boss-verdict-level {
+  font-weight: 900;
+  font-size: 16px;
+}
+
+.boss-verdict-sub {
+  font-size: 12px;
+}
+
+.boss-verdict-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.term-hit,
+.term-miss {
+  display: inline-block;
+  margin: 2px 4px 0 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.term-hit {
+  background: rgba(62, 255, 138, 0.16);
+  color: var(--green);
+  border: 1px solid rgba(62, 255, 138, 0.4);
+}
+
+.term-miss {
+  background: rgba(255, 140, 40, 0.12);
+  color: var(--orange);
+  border: 1px solid rgba(255, 140, 40, 0.4);
+}
+
+/* ---------- challenge banner + share ---------- */
+.challenge-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 16px;
+  border: 3px solid var(--pink);
+  background: rgba(255, 61, 154, 0.12);
+  font-size: 14px;
+}
+
+.challenge-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.challenge-share-btn {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+/* ---------- ledger ---------- */
+.ledger-panel {
+  margin-bottom: 18px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 2.5px solid #000;
+  background: var(--panel-2);
+  box-shadow: 3px 3px 0 #000;
+}
+
+.ledger-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.ledger-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 13px;
+  animation: ledgerIn 0.35s ease-out;
+}
+
+@keyframes ledgerIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ledger-delta {
+  font-family: var(--font-mono);
+  font-weight: 900;
+  font-size: 12.5px;
+  min-width: 62px;
+}
+
+.ledger-delta.plus {
+  color: var(--green);
+}
+.ledger-delta.unit-aura {
+  color: var(--gold);
+}
+
+.ledger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ledger-time {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* ---------- squad room notices ---------- */
+.coop-notice {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 2px dashed var(--gold);
+  background: rgba(255, 200, 60, 0.08);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.coop-mode-note {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--gold);
+}
+
+.pill-storage {
+  background: rgba(53, 224, 255, 0.12);
+  color: var(--cyan);
+  font-size: 11.5px;
+}
+
+.tour-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tour-demo-btn {
+  align-self: flex-start;
+  padding: 8px 13px;
+  font-size: 12.5px;
+}
+
+/* ---------- mobile 360px safety ---------- */
+@media (max-width: 420px) {
+  .top-stats {
+    gap: 6px;
+  }
+  .mode-badge {
+    font-size: 11px;
+    padding: 6px 10px;
+  }
+  .mini-timer-clock {
+    font-size: 19px;
+  }
+  .mini-timer-label {
+    font-size: 10px;
+  }
+  .ledger-row {
+    grid-template-columns: auto 1fr;
+  }
+  .ledger-time {
+    grid-column: 2;
+  }
+}
+
+/* ---------- PART 13: always-reachable sticky top bar + compact mobile tab rail ---------- */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: rgba(7, 7, 15, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 8px 6px 10px;
+  border-radius: 0 0 18px 18px;
+  box-shadow: 0 8px 24px -18px rgba(0, 0, 0, 0.9);
+}
+
+.tabs {
+  top: calc(var(--topbar-h, 96px) + 6px);
+}
+
+@media (max-width: 480px) {
+  .tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tabs .tab {
+    flex: 0 0 auto;
+    padding: 9px 12px;
+  }
+  .brand {
+    font-size: 27px;
+  }
+}
+
+/* ---------- PART 14: mobile notification fallback (no Notification API) ---------- */
+.notify-fallback {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 2px dashed rgba(94, 234, 255, 0.35);
+  background: rgba(94, 234, 255, 0.06);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.notify-fallback strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #5eeaff;
+  letter-spacing: 0.02em;
+}
+.notify-fallback ol {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--muted, #b9b9cf);
+}
+
+/* ---------- PART 15: dock the mini timer + tab rail under the sticky top bar ---------- */
+.mini-timer {
+  top: calc(var(--topbar-h, 96px) + 6px);
+}
+
+:root[data-mini-timer="on"] .tabs {
+  top: calc(var(--topbar-h, 96px) + var(--mini-h, 56px) + 12px);
+}
+
+@media (max-width: 480px) {
+  .mini-timer {
+    margin-bottom: 10px;
+  }
+}
+
+.mini-timer {
+  z-index: 29; /* below the top bar (30), above the tab rail (20) so they never fight */
+}

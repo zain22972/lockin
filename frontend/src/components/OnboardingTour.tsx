@@ -85,9 +85,11 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onJumpToTab: (tab: TourTab) => void;
+  /** Opt-in: close the tour and auto-run a sample "Study RAG embeddings" Lock In so users see the loop. */
+  onStartDemo?: () => void;
 }
 
-export function OnboardingTour({ open, onClose, onJumpToTab }: Props) {
+export function OnboardingTour({ open, onClose, onJumpToTab, onStartDemo }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const [stepIdx, setStepIdx] = useState(0);
 
@@ -155,14 +157,26 @@ export function OnboardingTour({ open, onClose, onJumpToTab }: Props) {
         </ul>
 
         {step.jumpTab && step.jumpLabel && (
-          <button
-            type="button"
-            className="btn btn-gold tour-jump-btn"
-            onClick={() => handleJump(step.jumpTab!)}
-            data-testid="tour-jump-btn"
-          >
-            {step.jumpLabel}
-          </button>
+          <div className="tour-cta-row">
+            <button
+              type="button"
+              className="btn btn-gold tour-jump-btn"
+              onClick={() => handleJump(step.jumpTab!)}
+              data-testid="tour-jump-btn"
+            >
+              {step.jumpLabel}
+            </button>
+            {isFirst && onStartDemo && (
+              <button
+                type="button"
+                className="btn btn-neon tour-demo-btn"
+                onClick={onStartDemo}
+                data-testid="tour-start-demo"
+              >
+                ▶ Watch a 30-sec demo
+              </button>
+            )}
+          </div>
         )}
 
         <div className="tour-dots" role="tablist" aria-label="Guide steps">

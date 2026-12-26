@@ -1,3 +1,4 @@
+import { SourceBadge } from "./SourceBadge";
 import { useRef, useState } from "react";
 import { getSessionSarvamKey, streamAgentPlan, submitVoice, voiceBlobSupported } from "../api";
 import { speechRecognitionCode } from "../lib/language";
@@ -10,6 +11,7 @@ interface AgenticPlannerProps {
   botState: string;
   onLaunchPlan: (plan: AgentPlanResponse, autoStartTimer: boolean) => void;
   onToast: (msg: string) => void;
+  serverMode?: string | null;
 }
 
 interface BrowserSpeechRecognitionEvent {
@@ -67,6 +69,7 @@ export function AgenticPlanner({
   botState,
   onLaunchPlan,
   onToast,
+  serverMode = null,
 }: AgenticPlannerProps) {
   const [utterance, setUtterance] = useState("");
   const [loading, setLoading] = useState(false);
@@ -387,7 +390,7 @@ export function AgenticPlanner({
             <span className="agentic-cat-pill">
               {meta.icon} {meta.label} · {plan.recommended_timer_minutes} MIN
             </span>
-            <span className="agentic-src">via {plan.source}</span>
+            <SourceBadge source={plan.source} mode={serverMode} prefix="via" testId="agentic-source" />
           </div>
 
           <h3 className="agentic-plan-title">{plan.title}</h3>

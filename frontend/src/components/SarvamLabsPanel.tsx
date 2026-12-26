@@ -10,6 +10,7 @@ import {
   translateWithMayura,
 } from "../api";
 import { LANGUAGE_NAME } from "../lib/language";
+import { SourceBadge } from "./SourceBadge";
 import type {
   AgentBlueprintResponse,
   AgentSessionResponse,
@@ -34,6 +35,7 @@ interface SarvamLabsPanelProps {
   onSendTaskToLockIn: (task: string) => void;
   onLaunchChecklist?: (title: string, steps: string[]) => void;
   onToast: (msg: string) => void;
+  serverMode?: string | null;
 }
 
 const SAMPLE_DOCS = [
@@ -51,6 +53,7 @@ export function SarvamLabsPanel({
   onSendTaskToLockIn,
   onLaunchChecklist,
   onToast,
+  serverMode = null,
 }: SarvamLabsPanelProps) {
   /* ----- Document AI skeleton state ----- */
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -429,7 +432,7 @@ export function SarvamLabsPanel({
                   Job: <code>{docJob.job_id}</code>
                 </span>
                 <span>
-                  Source: <b>{docResults.source === "local-extract" ? "Real File Extract ✓" : docResults.source}</b>
+                  Source: <SourceBadge source={docResults.source} mode={serverMode} compact testId="doc-source" />
                 </span>
                 {docResults.word_count ? (
                   <span>
@@ -585,7 +588,7 @@ export function SarvamLabsPanel({
                   Fillers stripped: <b>{dictateResult.corrections.length}</b>
                 </span>
                 <span>
-                  Source: <b>{dictateResult.source}</b>
+                  Source: <SourceBadge source={dictateResult.source} mode={serverMode} compact testId="dictate-source" />
                 </span>
               </div>
 

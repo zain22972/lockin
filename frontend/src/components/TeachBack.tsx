@@ -3,6 +3,7 @@ import { judgeWithPrism } from "../api";
 import { gradeTeachBack, type CheckinCopy } from "../lib/checkins";
 import { useDialogFocus } from "../lib/useDialogFocus";
 import type { Language, PrismJudgeResponse } from "../types";
+import { SourceBadge } from "./SourceBadge";
 
 interface Props {
   open: boolean;
@@ -13,6 +14,7 @@ interface Props {
   passed: boolean;
   onPass: (prism?: PrismJudgeResponse) => void;
   onClose: () => void;
+  serverMode?: string | null;
 }
 
 /** Teach Back modal: graded by Sarvam Prism (sarvam-prism) with instant local heuristic fallback. */
@@ -23,6 +25,7 @@ export function TeachBackModal({
   steps,
   language = "hyderabadi",
   passed,
+  serverMode = null,
   onPass,
   onClose,
 }: Props) {
@@ -120,7 +123,9 @@ export function TeachBackModal({
               </div>
               <div className="prism-stat">
                 <span>Source</span>
-                <strong>{prism.source}</strong>
+                <strong>
+                  <SourceBadge source={prism.source} mode={serverMode} compact testId="prism-source" />
+                </strong>
               </div>
             </div>
             <div className="steps-progress-bar">

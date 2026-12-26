@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  getCoopRoom,
+  getSessionSarvamKey,
+  getStatus,
   playBase64Wav,
   roastVoice,
   submitTask,
@@ -16,12 +19,15 @@ import { CheckinDialog } from "./components/CheckinDialog";
 import { CoopRoomPanel } from "./components/CoopRoomPanel";
 import { DEFAULT_PREFLIGHT_ITEMS, LockInChecklist, type PreflightItem } from "./components/LockInChecklist";
 import { LandingPage } from "./components/LandingPage";
+import { MiniTimer, type TimerSnapshot } from "./components/MiniTimer";
 import { Mascot, type MascotAnimation } from "./components/Mascot";
 import { OnboardingTour } from "./components/OnboardingTour";
 import { RoastCenter } from "./components/RoastCenter";
 import { RoastToast, type ActiveRoastToast } from "./components/RoastToast";
 import { SarvamLabsPanel } from "./components/SarvamLabsPanel";
+import { ModeBadge, SourceBadge } from "./components/SourceBadge";
 import { TeachBackModal } from "./components/TeachBack";
+import { ToastStack, useToastQueue } from "./components/ToastStack";
 import { FocusTimer, type TimerStatus } from "./components/Timer";
 import { TranscriptPanel } from "./components/TranscriptPanel";
 import {
@@ -49,6 +55,7 @@ import {
 } from "./lib/checkins";
 import { CARD_CATALOG, awardCard, cardFromTemplate, findCatalogTemplate } from "./lib/cards";
 import { LANGUAGE_NAME, bulbulLanguageCode, defaultBubble, normalizeLanguage, type Language } from "./lib/language";
+import { pronounceForTts } from "./lib/source";
 import { speakWithBrowser } from "./lib/tts";
 import {
   applyMomentumEvent,
@@ -80,21 +87,27 @@ import {
 import {
   loadAppSettings,
   loadAwardedEvents,
+  loadLedger,
   loadMomentum,
   loadProgress,
   loadTranscript,
   loadWardrobe,
   saveAppSettings,
   saveAwardedEvents,
+  saveLedger,
+  loadTimer,
+  saveTimer,
   saveMomentum,
   saveProgress,
   saveTranscript,
   saveWardrobe,
   type AppSettings,
   type BotWardrobe,
+  type LedgerEntry,
 } from "./lib/storage";
 import { appendTranscript, looksLikeExcuse, type TranscriptEntry, type TranscriptKind } from "./lib/transcript";
-import type { TimerPhase } from "./lib/timer";
+import { fireInTabAlert, unlockChime } from "./lib/mobile-alerts";
+import { createTimer, pauseTimer, startTimer, type TimerPhase, type TimerState } from "./lib/timer";
 import { useDialogFocus } from "./lib/useDialogFocus";
 import {
   stateName,
@@ -136,6 +149,8 @@ function readUrlInit() {
   const tabParam = q.get("tab");
   const roomParam = q.get("room")?.trim().toUpperCase() || null;
   const focus = parseFocusTarget(window.location.search);
+  const challengeRaw = q.get("challenge");
+  const challenge = challengeRaw ? { task: challengeRaw.trim().slice(0, 160), from: (q.get("from") || "A friend").trim().slice(0, 32) } : null;
   const hasDirectWorkspaceParam =
     Boolean(demo) ||
     Boolean(roomParam) ||
@@ -165,6 +180,7 @@ function readUrlInit() {
     roomCode: roomParam,
     focus,
     seed: q.get("seed") === "1",
+    challenge,
   };
 }
 type UrlInit = ReturnType<typeof readUrlInit>;
@@ -310,6 +326,7 @@ function bootstrap(url: UrlInit) {
     roastIntensity: demo?.roastIntensity ?? 50,
     tab: url.tab,
     focus: url.focus,
+    challenge: url.challenge,
   };
 }
 
@@ -427,7 +444,57 @@ export default function App() {
 
   /* reminders + check-ins + modals */
   const [roastToast, setRoastToast] = useState<ActiveRoastToast | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const roastQueueRef = useRef<ActiveRoastToast[]>([]);
+  const { toasts, push: pushToast, done: toastDone } = useToastQueue();
+  const showPlainToast = useCallback((msg: string) => pushToast(msg, "info"), [pushToast]);
+  const [serverMode, setServerMode] = useState<string | null>(null);
+  const [timerSnap, setTimerSnap] = useState<TimerSnapshot | null>(null);
+  /** App-owned timer state: tab switches unmount the Timer card, so the session lives here. */
+  const [timerState, setTimerState] = useState<TimerState>(() => {
+    const saved = loadTimer();
+    if (!saved) return createTimer(settings.timerMinutes);
+    // A run that finished while the tab was closed: show it as done, don't re-award on reload.
+    if (saved.phase === "running" && saved.endsAt !== null && saved.endsAt <= Date.now()) {
+      return { ...saved, phase: "completed", remainingMs: 0, endsAt: null };
+    }
+    return saved;
+  });
+  useEffect(() => {
+    saveTimer(timerState);
+  }, [timerState]);
+  // Audio contexts need one user gesture before they may play (iOS/Android).
+  useEffect(() => {
+    const on = () => unlockChime();
+    window.addEventListener("pointerdown", on, { once: true });
+    return () => window.removeEventListener("pointerdown", on);
+  }, []);
+
+  useEffect(() => {
+    const el = topbarRef.current;
+    if (!el) return;
+    const publish = () => document.documentElement.style.setProperty("--topbar-h", `${Math.round(el.getBoundingClientRect().height)}px`);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    window.addEventListener("resize", publish);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", publish);
+    };
+  }, []);
+  const handleTimerStartRef = useRef(handleTimerStart);
+  handleTimerStartRef.current = handleTimerStart;
+  const handleTimerPauseRef = useRef(handleTimerPause);
+  handleTimerPauseRef.current = handleTimerPause;
+  const timerCmd: { seq: number; kind: "toggle" } | null = null;
+  /** True until the saved squad room has been re-checked on the server (don't wipe it before that). */
+  const coopRehydratingRef = useRef(true);
+  /** Sticky top bar: the sticky tab rail sits right below it (height published as a CSS var). */
+  const topbarRef = useRef<HTMLElement | null>(null);
+  const [ledger, setLedger] = useState<LedgerEntry[]>(() => loadLedger());
+  const [auraFlash, setAuraFlash] = useState(false);
+  const [coopNotice, setCoopNotice] = useState<string | null>(null);
+  const [challenge, setChallenge] = useState<{ task: string; from: string } | null>(boot.challenge);
   const [permission, setPermission] = useState<NotificationSupport>(() => browserNotificationPermission());
   const [checkinState, setCheckinState] = useState<CheckinState>(() => createCheckinState());
   const [checkinDialogOpen, setCheckinDialogOpen] = useState(false);
@@ -508,6 +575,7 @@ export default function App() {
     teachBackPassed: false,
   });
   const packPanelRef = useRef<HTMLDivElement>(null);
+  const resultRef = useRef<TaskResponse | null>(boot.result);
   const autoStartSeqRef = useRef(0);
   /** True while a dialog/drawer/card reward is on screen — new prompts wait for it to close. */
   const overlayOpenRef = useRef(false);
@@ -519,13 +587,14 @@ export default function App() {
   const score = momentum.score;
   const tier = momentum.mood;
   const stateLabel = stateName(tier, character);
-  const bubbleText = result ? result.roast : defaultBubble(language, tier);
+  const bubbleText = result ? result.roast : defaultBubble(language, tier, character);
   const resultLanguage = result?.language ?? language;
   const mascotAnimation: MascotAnimation =
     timerPhase === "running" ? "focus" : timerPhase === "paused" ? "paused" : "idle";
   const checkinCopyForLang = useMemo(() => checkinCopy(language), [language]);
 
   /* keep refs pointing at the latest render values */
+  resultRef.current = result;
   tierRef.current = tier;
   characterRef.current = character;
   checkinStateRef.current = checkinState;
@@ -580,18 +649,102 @@ export default function App() {
     document.documentElement.setAttribute("data-theme", settings.theme);
   }, [settings.theme]);
 
-  useEffect(() => {
-    if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), 2400);
-    return () => window.clearTimeout(id);
-  }, [toast]);
+  const dismissRoast = useCallback(() => {
+    setRoastToast(roastQueueRef.current.shift() ?? null);
+  }, []);
 
-  const roastToastId = roastToast?.id;
   useEffect(() => {
-    if (roastToastId === undefined) return;
-    const id = window.setTimeout(() => setRoastToast(null), 8000);
+    if (!roastToast) return;
+    const id = window.setTimeout(dismissRoast, 8000);
     return () => window.clearTimeout(id);
-  }, [roastToastId]);
+  }, [roastToast, dismissRoast]);
+
+  useEffect(() => {
+    saveLedger(ledger);
+  }, [ledger]);
+
+  const pushLedger = useCallback((entry: Omit<LedgerEntry, "id">) => {
+    const id = `${entry.unit}-${entry.at}-${Math.random().toString(36).slice(2, 7)}`;
+    setLedger((prev) => [{ id, ...entry }, ...prev].slice(0, 60));
+  }, []);
+
+  useEffect(() => {
+    if (progress.aura <= 0) return;
+    setAuraFlash(true);
+    const id = window.setTimeout(() => setAuraFlash(false), 900);
+    return () => window.clearTimeout(id);
+  }, [progress.aura]);
+
+  /* honest data-source mode (server key vs BYOK vs mock) — refreshed on mount + when the tab regains focus */
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      void getStatus()
+        .then((st) => {
+          if (alive) setServerMode(st.mode);
+        })
+        .catch(() => {
+          if (alive) setServerMode((prev) => prev ?? "offline");
+        });
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+
+  /* persist the active Co-op room so a reload reconnects to the same squad (or offers a fresh one) */
+  useEffect(() => {
+    try {
+      if (coopRoom && coopMemberId) {
+        window.localStorage.setItem("lockin_coop_room_v1", JSON.stringify({ code: coopRoom.code, memberId: coopMemberId }));
+      } else if (!coopRehydratingRef.current) {
+        window.localStorage.removeItem("lockin_coop_room_v1");
+      }
+    } catch {
+      /* storage blocked */
+    }
+  }, [coopRoom, coopMemberId]);
+
+  useEffect(() => {
+    if (url.roomCode) {
+      coopRehydratingRef.current = false; // invite links join explicitly
+      return;
+    }
+    let saved: { code: string; memberId: string } | null = null;
+    try {
+      const raw = window.localStorage.getItem("lockin_coop_room_v1");
+      saved = raw ? (JSON.parse(raw) as { code: string; memberId: string }) : null;
+    } catch {
+      saved = null;
+    }
+    if (!saved?.code) {
+      coopRehydratingRef.current = false;
+      return;
+    }
+    void getCoopRoom(saved.code)
+      .then((room) => {
+        if (room.members.some((m) => m.id === saved!.memberId)) {
+          setCoopRoom(room);
+          setCoopMemberId(saved!.memberId);
+          showPlainToast(`Reconnected to squad room ${room.code} 👥`);
+        } else {
+          setCoopNotice(`You were disconnected from ${room.code} (server restarted). Create a new room to keep going.`);
+        }
+      })
+      .catch(() => {
+        setCoopNotice(`Your last squad room ${saved!.code} expired on the server. Create a new room — friends just join with the new code.`);
+      })
+      .finally(() => {
+        coopRehydratingRef.current = false;
+      });
+    // only on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const refresh = () => setPermission(browserNotificationPermission());
@@ -642,16 +795,18 @@ export default function App() {
       setAwardedIds(res.awardedIds);
       const card = res.award.card;
       if (card.catalogId) ownedCatalogRef.current.add(card.catalogId);
+      pushLedger({ at, unit: "momentum", amount: 0, label: `Card drop: ${card.rarity} “${card.name}”` });
       setProgress((p) => ({ ...p, cards: [card, ...p.cards] }));
       setCardQueue((q) => [...q, card]);
       return card;
     },
-    [],
+    [pushLedger],
   );
 
   /* -------------------------------- deep links ------------------------------ */
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- dismissRoast is stable (useCallback [] setState)
   const goToFocus = useCallback((action: ToastAction) => {
-    setRoastToast(null);
+    dismissRoast();
     setTab("lockin");
     if (action === "teachback") {
       if (hasPlanRef.current) setTeachBackOpen(true);
@@ -671,8 +826,18 @@ export default function App() {
   const deliverReminder = useCallback(
     (reminder: Reminder, action: ToastAction = "timer") => {
       const id = ++toastSeqRef.current;
-      setRoastToast({ ...reminder, id, action });
-      return showBrowserReminder(reminder, () => goToFocus(action));
+      const next = { ...reminder, id, action };
+      setRoastToast((cur) => {
+        if (cur) {
+          roastQueueRef.current = [...roastQueueRef.current, next].slice(-5);
+          return cur;
+        }
+        return next;
+      });
+      const native = showBrowserReminder(reminder, () => goToFocus(action));
+      // No Notification API / blocked / no permission: use channels every phone has.
+      if (!native) fireInTabAlert(reminder.title);
+      return native;
     },
     [goToFocus],
   );
@@ -901,8 +1066,8 @@ export default function App() {
     logTranscript("system", `Plan ready: ${res.steps.length} steps for “${rawTask}”.`, at + 1);
   }
 
-  async function runText() {
-    const task = taskInput.trim();
+  async function runText(override?: string) {
+    const task = (override ?? taskInput).trim();
     if (!task) {
       setError("Type the task you keep delaying first.");
       return;
@@ -1008,7 +1173,8 @@ export default function App() {
     setError(null);
     let spoke = false;
     try {
-      const v = await roastVoice(text, language, {
+      const spoken = pronounceForTts(text);
+      const v = await roastVoice(spoken, language, {
         character,
         persona: personaFor(character),
         roastTier,
@@ -1025,7 +1191,7 @@ export default function App() {
     }
     if (!spoke) {
       // Mock / offline mode: speak with the best gender-matched voice the browser offers.
-      await speakWithBrowser(text, bulbulLanguageCode(language), character);
+      await speakWithBrowser(pronounceForTts(text), bulbulLanguageCode(language), character);
     }
     {
       setPlaying(false);
@@ -1055,6 +1221,8 @@ export default function App() {
     setLastActivityAt(at);
     setLastAuraGain(gain);
     logTranscript("system", `Lock In session complete! +${gain} aura · streak ${nextStreak} 🔥 · +10 momentum.`, at);
+    pushLedger({ at, unit: "aura", amount: gain, label: `Lock In session complete (${tier} mood)` });
+    pushLedger({ at: at + 1, unit: "momentum", amount: 10, label: "Focus timer completed" });
   }
 
   function handleTimerComplete() {
@@ -1162,12 +1330,24 @@ export default function App() {
   const handleCoopRoomChange = useCallback((nextRoom: CoopRoomResponse | null, nextMemberId: string | null) => {
     setCoopRoom(nextRoom);
     setCoopMemberId(nextMemberId);
+    if (nextRoom) setCoopNotice(null);
   }, []);
+
+  const handleCoopRoomExpired = useCallback(() => {
+    const code = coopRoom?.code;
+    setCoopRoom(null);
+    setCoopMemberId(null);
+    setCoopNotice(
+      `Squad room ${code ?? ""} is no longer available on the server (it was reset). Create a new room — friends just join with the new code.`.trim(),
+    );
+    pushToast("Your squad room reset on the server — create a new one to keep locking in together.", "error");
+  }, [coopRoom?.code, pushToast]);
 
   function handleClaimStarterPack() {
     const card = awardDrop("checklist_complete", "starter:pack");
     if (card) {
       logTranscript("system", `Free Starter Pack claimed — pulled ${card.rarity} “${card.name}”!`);
+      showPlainToast(`🎁 Starter pack opened: ${card.rarity} “${card.name}” added to your binder!`);
     }
   }
 
@@ -1177,6 +1357,7 @@ export default function App() {
     updateCheckin(markCheckinAnswered(checkinStateRef.current, at));
     setCheckinDialogOpen(false);
     applyMomentum("checkin_answered", "check-in answered", at);
+    pushLedger({ at, unit: "momentum", amount: 3, label: "Check-in answered" });
     awardDrop("checkin_answered", `checkin:${pendingAt}`, { at });
     logTranscript("system", `Check-in answered: ${started ? "started!" : "not yet"} · +3 momentum.`, at);
     if (started) goToFocus("timer");
@@ -1188,6 +1369,7 @@ export default function App() {
     const at = Date.now();
     setTeachBackPassed(true);
     applyMomentum("teach_back_pass", "Teach Back passed", at);
+    pushLedger({ at, unit: "momentum", amount: 10, label: "Teach Back passed" });
     awardDrop("teach_back_pass", `teachback:${planAt || at}`, { at });
     const prismNote = prism
       ? ` (Sarvam Prism: ${prism.mastery_pct}% mastery · ${prism.card_boost.replace("_", " ")})`
@@ -1195,7 +1377,58 @@ export default function App() {
     logTranscript("bot_reply", `Teach Back passed — you actually understood it.${prismNote} +10 momentum.`, at);
   }
 
+  const translateRef = useRef(handleTranslateActivePlan);
+  translateRef.current = handleTranslateActivePlan;
+  const prevLangRef = useRef<Language>(language);
+  useEffect(() => {
+    const prev = prevLangRef.current;
+    prevLangRef.current = language;
+    if (prev === language) return;
+    // Language switched while a plan is on screen → translate the existing roast + steps (no re-plan).
+    if (resultRef.current && (resultRef.current.language ?? prev) !== language) {
+      void translateRef.current();
+    }
+  }, [language]);
+
+  function startGuidedDemo() {
+    closeTour();
+    setTab("lockin");
+    setChallenge(null);
+    void runText("Study RAG embeddings, I keep scrolling");
+  }
+
+  useEffect(() => {
+    if (challenge) document.title = `${challenge.from} challenged you on LOCK IN: ${challenge.task}`;
+  }, [challenge]);
+
+  function acceptChallenge() {
+    if (!challenge) return;
+    const task = challenge.task;
+    setChallenge(null);
+    setTab("lockin");
+    void runText(task);
+  }
+
+  function challengeShareUrl(task: string): string {
+    const u = new URL(window.location.origin + "/");
+    u.searchParams.set("challenge", task.slice(0, 120));
+    u.searchParams.set("from", "Zain");
+    u.searchParams.set("tab", "lockin");
+    return u.toString();
+  }
+
+  async function copyChallenge(task: string) {
+    const url = challengeShareUrl(task);
+    try {
+      await navigator.clipboard.writeText(`I'm Locking In on “${task}” 🔒 Can you beat my focus? ${url}`);
+      pushToast("Challenge link copied — send it to a friend!");
+    } catch {
+      pushToast(`Share this challenge link: ${url}`);
+    }
+  }
+
   async function handleTranslateActivePlan() {
+    const result = resultRef.current;
     if (!result || translatingPlan) return;
     setTranslatingPlan(true);
     try {
@@ -1332,11 +1565,6 @@ export default function App() {
     saveReminderHistory([]);
   }
 
-  function showPlainToast(msg: string) {
-    setRoastToast(null);
-    setToast(msg);
-  }
-
   function cardShareText(card: Card) {
     return `I just pulled a ${card.rarity} "${card.name}" card on LOCK IN 🔒 (${card.type} type · ${card.hp} HP). Stop larping. Lock in. #SarvamAI @SarvamAI @SarvamForDevs`;
   }
@@ -1354,7 +1582,7 @@ export default function App() {
   return (
     <div className={`app tab-${tab}`}>
       {/* ---------- TOP BAR ---------- */}
-      <header className="topbar">
+      <header className="topbar" ref={topbarRef}>
         <button
           type="button"
           className="brand brand-btn"
@@ -1364,7 +1592,8 @@ export default function App() {
           LOCK<span>IN</span>
         </button>
         <div className="top-stats">
-          <span className="pill pill-aura" title="Aura points">
+          <ModeBadge mode={serverMode} byok={Boolean(getSessionSarvamKey())} />
+          <span className={`pill pill-aura ${auraFlash ? "pill-flash" : ""}`} title="Aura points" data-testid="aura-pill">
             ⚡ {progress.aura}
           </span>
           <span className={`pill pill-momentum mood-${tier}`} title="Momentum score (0–100)" data-testid="momentum-pill">
@@ -1395,6 +1624,27 @@ export default function App() {
       </header>
 
       {/* ---------- TABS ---------- */}
+      <MiniTimer
+        snap={timerSnap}
+        visible={tab !== "lockin"}
+        onOpen={() => setTab("lockin")}
+        onTogglePause={() => {
+          // App-level pause/resume so it works even while the Timer card is unmounted (other tabs).
+          const stamp = Date.now();
+          setTimerState((prev) => {
+            if (prev.phase === "running") {
+              handleTimerPauseRef.current();
+              return pauseTimer(prev, stamp);
+            }
+            if (prev.phase === "paused") {
+              handleTimerStartRef.current();
+              return startTimer(prev, stamp);
+            }
+            return prev;
+          });
+        }}
+      />
+
       <nav className="tabs" role="tablist" aria-label="LOCK IN sections">
         {(["home", "lockin", "squad", "cards", "labs", "roasts", "stats"] as Tab[]).map((t) => (
           <button
@@ -1421,6 +1671,7 @@ export default function App() {
           </button>
         ))}
       </nav>
+
 
       {error && (
         <div className="error-banner" role="alert">
@@ -1457,6 +1708,21 @@ export default function App() {
       {/* ---------- LOCK IN TAB ---------- */}
       {tab === "lockin" && (
         <>
+          {challenge && (
+            <div className="challenge-banner" data-testid="challenge-banner" role="status">
+              <span>
+                ⚔️ <b>{challenge.from}</b> challenged you: “<b>{challenge.task}</b>” — beat their focus?
+              </span>
+              <div className="challenge-actions">
+                <button type="button" className="btn btn-neon" onClick={acceptChallenge} data-testid="accept-challenge">
+                  Accept &amp; Lock In →
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => setChallenge(null)}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
           {coopRoom && (
             <div className="coop-banner-mini" data-testid="coop-live-banner">
               <span>
@@ -1497,7 +1763,8 @@ export default function App() {
             </div>
             {result?.transcript && (
               <div className="heard">
-                🎙 Heard: “{result.transcript}” <span className="src">{result.transcript_source}</span>
+                🎙 Heard: “{result.transcript}”{" "}
+                <SourceBadge source={result.transcript_source} mode={serverMode} compact prefix="via" testId="heard-source" />
               </div>
             )}
           </section>
@@ -1625,12 +1892,19 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="source-line">
-                powered by <b>{result.source}</b>
-                {result.transcript_source ? ` + ${result.transcript_source}` : ""} ·{" "}
+              <div className="source-line" data-testid="result-source-line">
+                <SourceBadge source={result.source} mode={serverMode} prefix="powered by" testId="result-source" /> ·{" "}
                 {LANGUAGE_NAME[resultLanguage]}
               </div>
 
+              <button
+                type="button"
+                className="btn btn-pink challenge-share-btn"
+                onClick={() => void copyChallenge(activeTask || result.first_step_done)}
+                data-testid="challenge-share"
+              >
+                ⚔️ Challenge a friend (share link)
+              </button>
               <ShareRow text={resultShareText()} onToast={showPlainToast} />
             </section>
           )}
@@ -1646,6 +1920,10 @@ export default function App() {
             onStateChange={handleTimerState}
             onPhaseChange={setTimerPhase}
             autoStartCommand={autoStartCommand}
+            onSnapshot={setTimerSnap}
+            command={timerCmd}
+            state={timerState}
+            onTimerState={setTimerState}
           />
 
           {!result && !loading && (
@@ -1716,6 +1994,7 @@ export default function App() {
             language={language}
             roastTier={roastTier}
             botState={stateLabel}
+            serverMode={serverMode}
             onLaunchPlan={handleLaunchAgentPlan}
             onToast={showPlainToast}
           />
@@ -1740,6 +2019,9 @@ export default function App() {
           timerPhase={timerPhase}
           onRoomChange={handleCoopRoomChange}
           onToast={showPlainToast}
+          onRoomExpired={handleCoopRoomExpired}
+          notice={coopNotice}
+          serverMode={serverMode}
           playing={playing}
           onSpeakText={(txt) => void speakText(txt)}
         />
@@ -1763,6 +2045,7 @@ export default function App() {
           roastTier={roastTier}
           botState={stateLabel}
           activeTask={activeTask}
+          serverMode={serverMode}
           onSendTaskToLockIn={handleSendDocTaskToLockIn}
           onLaunchChecklist={handleLaunchDictateChecklist}
           onToast={showPlainToast}
@@ -1817,6 +2100,29 @@ export default function App() {
               <span className="stat-num">🧠 {awardedIds.length}</span>
               <span className="stat-label">Drops awarded</span>
             </div>
+          </div>
+
+          <h3 className="sub-title">AURA &amp; MOMENTUM LEDGER</h3>
+          <div className="ledger-panel" data-testid="aura-ledger">
+            {ledger.length === 0 ? (
+              <p className="muted" data-testid="ledger-empty">
+                No aura yet — finish a Lock In session, claim your starter pack or pass a Teach Back to log your first entry.
+              </p>
+            ) : (
+              <ul className="ledger-list">
+                {ledger.slice(0, 12).map((e) => (
+                  <li key={e.id} className="ledger-row" data-testid="ledger-row">
+                    <span className={`ledger-delta ${e.amount > 0 ? "plus" : e.unit === "aura" ? "unit-aura" : "zero"}`}>
+                      {e.unit === "aura" ? "⚡" : "💪"} {e.amount > 0 ? `+${e.amount}` : e.amount === 0 ? "drop" : e.amount}
+                    </span>
+                    <span className="ledger-label">{e.label}</span>
+                    <time className="ledger-time" dateTime={new Date(e.at).toISOString()}>
+                      {formatClock(new Date(e.at))}
+                    </time>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <h3 className="sub-title">MOMENTUM BREAKDOWN</h3>
@@ -2016,6 +2322,7 @@ export default function App() {
         steps={result?.steps ?? []}
         language={language}
         passed={teachBackPassed}
+        serverMode={serverMode}
         onPass={handleTeachBackPass}
         onClose={() => setTeachBackOpen(false)}
       />
@@ -2033,22 +2340,23 @@ export default function App() {
         open={tourOpen}
         onClose={closeTour}
         onJumpToTab={(nextTab) => setTab(nextTab)}
+        onStartDemo={startGuidedDemo}
       />
 
       {roastToast && (
         <RoastToast
           key={roastToast.id}
           reminder={roastToast}
-          onClose={() => setRoastToast(null)}
+          onClose={dismissRoast}
           onLockIn={() => goToFocus(roastToast.action ?? "timer")}
         />
       )}
 
-      {toast && <div className="toast">{toast}</div>}
+      <ToastStack toasts={toasts} onDone={toastDone} />
 
       <footer className="footer">
-        LOCK IN · Stop larping. Lock in. · 8/11 Sarvam AI Products Live (105B + Saaras + Bulbul + Vision + Prism +
-        Mayura + Dictate)
+        LOCK IN · Stop larping. Lock in. · 8/11 Sarvam AI Products ·{" "}
+        {serverMode === "mock" ? "Demo mode (mock data)" : serverMode === "byok" ? "Live via your Sarvam key" : "Sarvam 105B + Saaras + Bulbul"}
       </footer>
     </div>
   );

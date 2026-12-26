@@ -326,7 +326,7 @@ export function LandingPage({
           </div>
 
           <div className="bubble landing-bubble" data-testid="landing-preview-bubble">
-            <p>“{defaultBubble(language, previewTier)}”</p>
+            <p>“{defaultBubble(language, previewTier, character)}”</p>
             <div className="landing-bubble-footer">
               <span className="landing-bubble-meta">
                 {LANGUAGE_NAME[language]} · Bulbul {bulbulLanguageCode(language)}
@@ -335,7 +335,7 @@ export function LandingPage({
                 <button
                   type="button"
                   className="voice-btn landing-tts-btn"
-                  onClick={() => onSpeakText(defaultBubble(language, previewTier))}
+                  onClick={() => onSpeakText(defaultBubble(language, previewTier, character))}
                   disabled={playing}
                   data-testid="landing-tts-btn"
                 >
