@@ -1707,7 +1707,7 @@ export default function App() {
 
       {/* ---------- LOCK IN TAB ---------- */}
       {tab === "lockin" && (
-        <>
+        <div className="lockin-stack">
           {challenge && (
             <div className="challenge-banner" data-testid="challenge-banner" role="status">
               <span>
@@ -1935,10 +1935,15 @@ export default function App() {
             />
           )}
 
-          {/* task composer */}
-          <section className="composer-wrap">
+          {/* task composer — on mobile this sits right under the character and glows until a task is dropped */}
+          <section
+            className={`composer-wrap ${!result && !loading ? "composer-cta" : ""}`}
+            data-testid="composer"
+            data-cta={!result && !loading ? "on" : "off"}
+          >
             <label className="composer-label" htmlFor="task-input">
               {recording ? "🎙 Listening… tap ■ to stop" : "Drop the task you keep delaying"}
+              {!result && !loading ? <span className="composer-cta-hint">👇 type or tap 🎙 — start here</span> : null}
             </label>
             <div className="composer">
               <input
@@ -2000,7 +2005,7 @@ export default function App() {
           />
 
           <TranscriptPanel entries={transcript} />
-        </>
+        </div>
       )}
 
       {/* ---------- CO-OP SQUAD TAB ---------- */}

@@ -7265,3 +7265,120 @@ body {
 .doc-budget .budget-paid {
   color: #ffcf4a;
 }
+
+/* ---------- PART 17: mobile Lock In order (task composer right under the character) ---------- */
+.lockin-stack {
+  display: contents; /* desktop: unchanged single column flow */
+}
+
+@media (max-width: 760px) {
+  .lockin-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .lockin-stack > .challenge-banner,
+  .lockin-stack > .coop-banner-mini {
+    order: 0;
+  }
+  .lockin-stack > .stage {
+    order: 1;
+    padding-bottom: 18px;
+  }
+  .lockin-stack > .composer-wrap {
+    order: 2;
+  }
+  .lockin-stack > .result-panel {
+    order: 3;
+  }
+  .lockin-stack > .checklist-panel {
+    order: 4;
+  }
+  .lockin-stack > #focus-timer {
+    order: 5;
+  }
+  .lockin-stack > .agentic-panel {
+    order: 6;
+  }
+  .lockin-stack > .transcript {
+    order: 7;
+  }
+  /* pull the composer up so it visually connects to the character card */
+  .lockin-stack > .stage + .composer-wrap {
+    margin-top: -6px;
+  }
+}
+
+.composer-cta {
+  position: relative;
+  padding: 12px;
+  border-radius: 20px;
+  border: 3px solid #000;
+  box-shadow: 4px 4px 0 #000, 0 0 0 2px rgba(214, 255, 60, 0.55), 0 0 26px rgba(214, 255, 60, 0.35);
+  background: linear-gradient(180deg, rgba(214, 255, 60, 0.12), rgba(214, 255, 60, 0.03));
+  animation: composer-cta-pulse 2.2s ease-in-out infinite;
+}
+
+.composer-cta .composer-label {
+  color: #d6ff3c;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.composer-cta-hint {
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  background: #d6ff3c;
+  color: #0a0a12;
+  padding: 3px 8px;
+  border-radius: 999px;
+  letter-spacing: 0;
+  animation: composer-hint-bob 1.4s ease-in-out infinite;
+}
+
+.composer-cta .composer {
+  border-color: #d6ff3c;
+  box-shadow: 0 0 0 3px rgba(214, 255, 60, 0.25);
+}
+
+@keyframes composer-cta-pulse {
+  0%,
+  100% {
+    box-shadow: 4px 4px 0 #000, 0 0 0 2px rgba(214, 255, 60, 0.55), 0 0 18px rgba(214, 255, 60, 0.25);
+  }
+  50% {
+    box-shadow: 4px 4px 0 #000, 0 0 0 3px rgba(214, 255, 60, 0.85), 0 0 34px rgba(214, 255, 60, 0.45);
+  }
+}
+
+@keyframes composer-hint-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-cta,
+  .composer-cta-hint {
+    animation: none;
+  }
+}
+
+/* Phones: slightly smaller mascot on Lock In so the highlighted composer fits the first screen */
+@media (max-width: 760px) {
+  .lockin-stack > .stage .mascot-wrap {
+    width: min(200px, 56vw);
+  }
+  .lockin-stack > .stage {
+    padding-top: 12px;
+  }
+}
