@@ -11,6 +11,7 @@ import {
   voiceBlobSupported,
 } from "./api";
 import { AgenticPlanner } from "./components/AgenticPlanner";
+import { AboutMe } from "./components/AboutMe";
 import { BossFightModal } from "./components/BossFight";
 import { BotDrawer } from "./components/BotDrawer";
 import { CardBinder } from "./components/CardBinder";
@@ -1710,6 +1711,7 @@ export default function App() {
           onSpeakText={(txt) => void speakText(txt)}
         />
       )}
+      {tab === "home" && <AboutMe />}
 
       {/* ---------- LOCK IN TAB ---------- */}
       {tab === "lockin" && (
