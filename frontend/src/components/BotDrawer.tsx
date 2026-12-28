@@ -16,6 +16,8 @@ import { useDialogFocus } from "../lib/useDialogFocus";
 import type { AppSettings, BotWardrobe } from "../lib/storage";
 import type { Character, Tier } from "../types";
 import { Mascot } from "./Mascot";
+import { ModeBadge } from "./SourceBadge";
+import { Icon } from "./icons";
 
 interface Props {
   open: boolean;
@@ -29,6 +31,12 @@ interface Props {
   onRoastIntensityChange: (value: number) => void;
   playing: boolean;
   onPreviewVoice: () => void;
+  serverMode: string | null;
+  byok: boolean;
+  aura: number;
+  score: number;
+  streak: number;
+  onOpenGuide: () => void;
   demo: {
     done: number;
     delayed: number;
@@ -81,6 +89,12 @@ export function BotDrawer({
   onRoastIntensityChange,
   playing,
   onPreviewVoice,
+  serverMode,
+  byok,
+  aura,
+  score,
+  streak,
+  onOpenGuide,
   demo,
 }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -128,13 +142,13 @@ export function BotDrawer({
       >
         <header className="drawer-head">
           <div>
-            <div className="drawer-kicker">BOT STUDIO · LIVE PREVIEW</div>
+            <div className="drawer-kicker">CUSTOMIZE · LIVE PREVIEW</div>
             <h2 id="drawer-title" className="drawer-title">
               Customize Your Coach
             </h2>
           </div>
           <button type="button" className="drawer-close" onClick={onClose} aria-label="Close customization drawer">
-            ✕
+            <Icon name="close" size={20} />
           </button>
         </header>
 
@@ -162,11 +176,27 @@ export function BotDrawer({
               disabled={playing}
               data-testid="customize-preview-voice"
             >
-              {playing ? "🔊 Speaking…" : "🔊 Preview Coach Voice"}
+              <Icon name="volume" size={18} /> {playing ? "Speaking…" : "Preview Coach Voice"}
             </button>
           </div>
 
           <div className="drawer-body">
+          <section className="drawer-section drawer-status-section" aria-label="Status and guide">
+            <div className="drawer-status-row">
+              <ModeBadge mode={serverMode} byok={byok} />
+              <span className="drawer-stat-pill">Aura <b>{aura}</b></span>
+              <span className="drawer-stat-pill">Energy <b>{score}</b></span>
+              <span className="drawer-stat-pill">Streak <b>{streak}</b></span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost drawer-guide-btn"
+              onClick={onOpenGuide}
+              data-testid="open-guide"
+            >
+              <Icon name="guide" size={18} /> Open Guide
+            </button>
+          </section>
           <section className="drawer-section" aria-labelledby="drawer-bot-title">
             <h3 className="drawer-subtitle" id="drawer-bot-title">
               Character
@@ -178,7 +208,7 @@ export function BotDrawer({
                 aria-pressed={character === "male"}
                 onClick={() => onSettingsChange({ character: "male" })}
               >
-                🧢 Male bot
+                Male bot
               </button>
               <button
                 type="button"
@@ -186,7 +216,7 @@ export function BotDrawer({
                 aria-pressed={character === "female"}
                 onClick={() => onSettingsChange({ character: "female" })}
               >
-                💅 Female bot
+                Female bot
               </button>
             </div>
             <p className="drawer-hint">
@@ -200,7 +230,7 @@ export function BotDrawer({
             </h3>
             {!access.editable && (
               <p className="drawer-locked" role="status" data-testid="wardrobe-locked">
-                🔒 {access.reason}
+                Locked — {access.reason}
               </p>
             )}
             <fieldset className="drawer-fieldset" disabled={!access.editable}>
@@ -355,7 +385,7 @@ export function BotDrawer({
               <code>{PERSONAS[character].id}</code>
             </p>
             <button type="button" className="btn btn-neon drawer-voice-btn" onClick={onPreviewVoice} disabled={playing}>
-              {playing ? "🔊 Playing…" : "▶ Preview coach voice"}
+              <Icon name="play" size={16} /> {playing ? "Playing…" : "Preview coach voice"}
             </button>
           </section>
 
@@ -437,9 +467,9 @@ export function BotDrawer({
               Demo controls
             </h3>
             <div className="steppers">
-              <Stepper label="✅ Done" value={demo.done} onChange={demo.onDone} />
-              <Stepper label="📱 Delayed" value={demo.delayed} onChange={demo.onDelayed} />
-              <Stepper label="🔥 Streak" value={demo.streak} onChange={demo.onStreak} />
+              <Stepper label="Done" value={demo.done} onChange={demo.onDone} />
+              <Stepper label="Delayed" value={demo.delayed} onChange={demo.onDelayed} />
+              <Stepper label="Streak" value={demo.streak} onChange={demo.onStreak} />
             </div>
           </section>
           </div>

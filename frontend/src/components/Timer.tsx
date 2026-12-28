@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { TIMER_PRESETS } from "../lib/config";
 import {
   createTimer,
@@ -38,8 +38,6 @@ interface Props {
   /** Fires only when started/running change, so the parent can watch for procrastination. */
   onStateChange?: (started: boolean, running: boolean) => void;
   onPhaseChange?: (phase: TimerPhase) => void;
-  /** Optional imperative command from the Agentic Planner to set minutes and immediately start. */
-  autoStartCommand?: { seq: number; minutes: number } | null;
   /** Mirrors phase + remaining time so the app-level mini timer header can show it on other tabs. */
   onSnapshot?: (snap: { phase: TimerPhase; remainingSec: number; totalSec: number }) => void;
   /** Remote pause/resume (e.g. from the mini timer header). */
@@ -50,6 +48,8 @@ interface Props {
    */
   state?: TimerState;
   onTimerState?: (next: TimerState) => void;
+  /** When false, the timer card renders the clock/presets without its own action buttons (App CTA owns them). */
+  showActions?: boolean;
 }
 
 const RING_RADIUS = 54;
@@ -72,22 +72,24 @@ export function FocusTimer({
   onMinutesChange,
   onStateChange,
   onPhaseChange,
-  autoStartCommand,
   onSnapshot,
   command,
   state: controlledState,
   onTimerState,
+  showActions = true,
 }: Props) {
   const [localTimer, setLocalTimer] = useState<TimerState>(() => controlledState ?? createTimer(initialMinutes));
   const timer = controlledState ?? localTimer;
   const timerRef = useRef(timer);
   timerRef.current = timer;
-  const setTimer = (updater: TimerState | ((prev: TimerState) => TimerState)) => {
+  const onTimerStateRef = useRef(onTimerState);
+  onTimerStateRef.current = onTimerState;
+  const setTimer = useCallback((updater: TimerState | ((prev: TimerState) => TimerState)) => {
     const next = typeof updater === "function" ? updater(timerRef.current) : updater;
     timerRef.current = next;
-    if (onTimerState) onTimerState(next);
+    if (onTimerStateRef.current) onTimerStateRef.current(next);
     else setLocalTimer(next);
-  };
+  }, []);
   const [minutes, setMinutes] = useState(() => Math.round(timer.durationMs / 60000) || initialMinutes);
   const [now, setNow] = useState(() => Date.now());
   const [custom, setCustom] = useState(String(initialMinutes));
@@ -95,7 +97,6 @@ export function FocusTimer({
 
   // Restored completed runs must not re-award on mount.
   const completedFiredRef = useRef(controlledState?.phase === "completed");
-  const lastAutoSeqRef = useRef<number>(0);
   const phase = timer.phase;
   const running = phase === "running";
   const started = phase === "running" || phase === "paused" || phase === "completed";
@@ -118,23 +119,7 @@ export function FocusTimer({
     setMinutes(initialMinutes);
     setCustom(String(initialMinutes));
     setTimer(createTimer(initialMinutes));
-  }, [initialMinutes, minutes, phase]);
-
-  // Agentic planner command: set recommended duration and start immediately.
-  useEffect(() => {
-    if (!autoStartCommand || autoStartCommand.seq === lastAutoSeqRef.current) return;
-    lastAutoSeqRef.current = autoStartCommand.seq;
-    const mins = Math.max(1, Math.min(180, Math.round(autoStartCommand.minutes)));
-    const stamp = Date.now();
-    completedFiredRef.current = false;
-    setMinutes(mins);
-    setCustom(String(mins));
-    setCustomError(null);
-    setNow(stamp);
-    setTimer(startTimer(createTimer(mins), stamp));
-    onMinutesChange?.(mins);
-    startRef.current?.();
-  }, [autoStartCommand, onMinutesChange]);
+  }, [initialMinutes, minutes, phase, setTimer]);
 
   // Wall-clock tick. Remaining time is always derived from timestamps, so throttled
   // background tabs catch up instantly instead of drifting.
@@ -148,7 +133,7 @@ export function FocusTimer({
     tick();
     const id = window.setInterval(tick, 250);
     return () => window.clearInterval(id);
-  }, [running]);
+  }, [running, setTimer]);
 
   // Natural completion -> notify the parent exactly once per run.
   useEffect(() => {
@@ -222,7 +207,7 @@ export function FocusTimer({
     if (phase === "running" || phase === "paused") {
       completedFiredRef.current = true; // early claim already rewarded this run
       earlyRef.current();
-      setTimer((prev) => resetTimer(prev));
+      setTimer((prev) => ({ ...prev, phase: "completed", remainingMs: 0, endsAt: null, pausedAt: null }));
       setNow(Date.now());
     }
   }
@@ -364,19 +349,21 @@ export function FocusTimer({
         </div>
       )}
 
-      <div className="timer-btns">
-        <button type="button" className={`btn ${running ? "btn-warn" : phase === "completed" ? "btn-gold" : "btn-neon"}`} onClick={handlePrimary}>
-          {primaryLabel}
-        </button>
-        {phase !== "completed" && (
-          <button type="button" className="btn btn-ghost" onClick={handleReset}>
-            ↺ RESET
+      {showActions && (
+        <div className="timer-btns">
+          <button type="button" className={`btn ${running ? "btn-warn" : phase === "completed" ? "btn-gold" : "btn-neon"}`} onClick={handlePrimary}>
+            {primaryLabel}
           </button>
-        )}
-        <button type="button" className="btn btn-gold" onClick={handleClaim} disabled={!canClaim}>
-          ✓ DONE — CLAIM AURA
-        </button>
-      </div>
+          {phase !== "completed" && (
+            <button type="button" className="btn btn-ghost" onClick={handleReset}>
+              ↺ RESET
+            </button>
+          )}
+          <button type="button" className="btn btn-gold" onClick={handleClaim} disabled={!canClaim}>
+            ✓ DONE — CLAIM AURA
+          </button>
+        </div>
+      )}
     </section>
   );
 }

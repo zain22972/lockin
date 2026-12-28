@@ -34,7 +34,13 @@ export function ToastStack({ toasts, onDone, durationMs = 2600 }: Props) {
   const queued = toasts.slice(1, 3);
   return (
     <div className="toast-stack" data-testid="toast-stack">
-      <div key={current.id} className={`toast toast-${current.tone ?? "info"}`} role="status" aria-live="polite">
+      <div
+        key={current.id}
+        className={`toast toast-${current.tone ?? "info"}`}
+        role="status"
+        aria-live="polite"
+        onClick={() => onDoneRef.current(current.id)}
+      >
         <span className="toast-text">{current.text}</span>
       </div>
       {queued.map((q) => (

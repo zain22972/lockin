@@ -10,7 +10,7 @@ test.describe("main Lock In journey", () => {
 
     // 1. Submit a task that also reads like an excuse.
     await page.getByTestId("task-input").fill("study RAG embeddings, kal se pakka");
-    await page.getByRole("button", { name: "Lock in task" }).click();
+    await page.getByTestId("cta-primary").click();
     await expect(page.locator(".result-panel")).toBeVisible();
     await expect(page.locator(".steps li")).toHaveCount(3);
 
@@ -27,7 +27,10 @@ test.describe("main Lock In journey", () => {
       },
     });
 
-    // 2. Transcript is collapsed by default, then shows prompts + excuse caught + bot reply.
+    // 2. More options + Transcript are collapsed by default, then show prompts + excuse caught + bot reply.
+    const moreOptions = page.getByTestId("more-options");
+    await expect(moreOptions).not.toHaveAttribute("open", "");
+    await moreOptions.locator("summary").first().click();
     const transcript = page.getByTestId("transcript");
     await expect(transcript).not.toHaveAttribute("open", "");
     await transcript.locator("summary").click();
@@ -36,10 +39,12 @@ test.describe("main Lock In journey", () => {
     await expect(transcript.locator(".kind-user_prompt")).toContainText("study RAG embeddings, kal se pakka");
     await expect(transcript.locator(".kind-bot_reply")).toContainText("busy-work");
 
-    // 3. Tick all three steps: +15 momentum and a card drop from the central engine.
+    // 3. Tick all three steps: +15 momentum and an in-flow card drop CTA (plus first-step box hides).
     const boxes = page.locator(".steps input[type=checkbox]");
     for (let i = 0; i < 3; i++) await boxes.nth(i).check();
+    await expect(page.getByTestId("first-step")).toHaveCount(0);
     await expect(page.getByTestId("momentum-score")).toHaveText("75");
+    await page.getByTestId("open-card-drop").click();
     await expect(page.locator(".pack-modal")).toBeVisible();
     await expect(page.locator(".pack-title")).toHaveText("NEW DROP!");
     await page.getByRole("button", { name: "TAP TO OPEN PACK" }).click();
@@ -60,6 +65,7 @@ test.describe("main Lock In journey", () => {
     await dialog.getByRole("button", { name: "Check my explanation" }).click();
     await expect(dialog).toContainText("Teach Back passed");
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await page.getByTestId("open-card-drop").click();
     await expect(page.locator(".pack-modal")).toBeVisible();
     await page.getByRole("button", { name: "Later" }).click();
     await expect(page.getByTestId("momentum-score")).toHaveText("85");
@@ -70,7 +76,8 @@ test.describe("main Lock In journey", () => {
     await expect(page.getByTestId("momentum-score")).toHaveText("85");
     await page.getByRole("tab", { name: /Cards/ }).click();
     await expect(page.locator(".binder-item")).toHaveCount(2);
-    await page.getByRole("tab", { name: /Stats/ }).click();
+    await page.getByRole("tab", { name: /More/ }).click();
+    await page.getByTestId("more-tab-stats").click();
     await expect(page.getByTestId("momentum-panel")).toContainText("task checked");
     await expect(page.getByTestId("momentum-panel")).toContainText("Teach Back passed");
   });
@@ -105,6 +112,7 @@ test.describe("main Lock In journey", () => {
     await expect(page.locator(".result-panel")).toBeVisible();
     await expect(page.locator(".heard")).toContainText("plan my DBMS revision, kal se pakka");
 
+    await page.getByTestId("more-options").locator("summary").first().click();
     await page.getByTestId("transcript").locator("summary").click();
     const transcript = page.getByTestId("transcript");
     await expect(transcript.locator(".kind-voice_task")).toContainText("plan my DBMS revision, kal se pakka");
@@ -120,7 +128,7 @@ test.describe("main Lock In journey", () => {
     const drawer = page.getByTestId("bot-drawer");
     await drawer.getByRole("button", { name: /Female bot/ }).click();
     await drawer.getByRole("button", { name: /हिन्दी|हिंदी/i }).click();
-    await drawer.getByRole("button", { name: "▶ Preview coach voice" }).click();
+    await drawer.getByTestId("customize-preview-voice").click();
     await expect.poll(() => calls.filter((c) => c.path === "roast-voice").length).toBe(1);
     expect(calls.find((c) => c.path === "roast-voice")?.body).toMatchObject({
       persona: "supportive_tough_love",

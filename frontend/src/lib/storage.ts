@@ -46,6 +46,38 @@ export const STORAGE_KEYS = {
 /** Legacy v1 key holding the raw progress object (read once during migration). */
 export const LEGACY_PROGRESS_KEY = "lockin_progress_v1";
 
+/**
+ * Keys that mean a visitor has real LOCK IN state on this browser. Visitor-counter ids,
+ * visit markers and the onboarding flag itself are deliberately excluded.
+ */
+const RETURNING_STATE_KEYS = [
+  STORAGE_KEYS.progress,
+  STORAGE_KEYS.settings,
+  STORAGE_KEYS.bots,
+  STORAGE_KEYS.momentum,
+  STORAGE_KEYS.transcript,
+  STORAGE_KEYS.awarded,
+  STORAGE_KEYS.reminders,
+  STORAGE_KEYS.reminderHistory,
+  LEGACY_PROGRESS_KEY,
+  "lockin_ledger_v1",
+  "lockin_timer_v1",
+  "lockin_coop_room_v1",
+] as const;
+
+/** True when this browser already has saved progress/settings/timer/squad data. */
+export function hasSavedLockInData(storage: StorageLike | null = defaultStorage()): boolean {
+  if (!storage) return false;
+  for (const key of RETURNING_STATE_KEYS) {
+    try {
+      if (storage.getItem(key) !== null) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;

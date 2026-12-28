@@ -32,54 +32,44 @@ test("30-card binder filters, series 2 search, locked preview, and starter pack"
   await expect(page.getByRole("dialog")).toContainText("HOW TO UNLOCK THIS CARD");
   await page.getByRole("button", { name: "BACK TO BINDER" }).click();
 
-  // Claim Free Starter Pack
+  // Claim Free Starter Pack -> queues card drop CTA -> open pack
   await page.getByTestId("claim-starter-pack").click();
+  await page.getByTestId("open-card-drop").click();
   await expect(page.locator(".pack-modal")).toContainText("NEW DROP!");
   await page.getByRole("button", { name: "TAP TO OPEN PACK" }).click();
   await page.getByRole("button", { name: /ADD TO BINDER/ }).click();
 });
 
-test("always-visible Lock In checklist + Agentic Cooking Plan auto-starts timer", async ({ page }) => {
+test("first-visit onboarding guide + Home below-fold + Agentic Cooking Plan auto-starts timer", async ({ page }) => {
   await mockApi(page);
   await page.goto("/");
 
-  // First visit to bare / opens the Guided Onboarding Tour pop-up with Next & Skip options
+  // First visit to bare / opens the 3-step Onboarding modal with Next & Skip
   await expect(page.getByTestId("onboarding-tour")).toBeVisible();
   await page.getByTestId("tour-next").click();
-  await expect(page.getByTestId("onboarding-tour")).toContainText("STEP 2 OF 5");
+  await expect(page.getByTestId("onboarding-tour")).toContainText("2/3");
   await page.getByTestId("tour-skip").click();
   await expect(page.getByTestId("onboarding-tour")).toBeHidden();
 
-  // Guide button in the top bar can reopen the tour anytime
+  // Guide button inside Customize reopens the tour anytime
+  await page.getByTestId("open-drawer").click();
   await page.getByTestId("open-guide").click();
   await expect(page.getByTestId("onboarding-tour")).toBeVisible();
   await page.getByTestId("tour-skip").click();
 
-  // Bare / opens the on-brand Landing Page with 7-language preview & 11-product Sarvam roadmap
-  await expect(page.getByTestId("landing-page")).toBeVisible();
-  await expect(page.getByTestId("landing-sarvam-roadmap")).toContainText("Sarvam Prism");
+  // Below the fold on Home has collapsed How it works + Sarvam stack
+  const howItWorks = page.getByTestId("how-it-works");
+  await expect(howItWorks).toBeVisible();
+  await howItWorks.locator("summary").click();
+  await expect(page.getByTestId("sarvam-fold")).toBeVisible();
+  await page.getByTestId("sarvam-fold").locator("summary").click();
+  await expect(page.getByTestId("sarvam-fold")).toContainText("Sarvam Prism");
 
-  // Switch to Kannada, Malayalam, and Telugu on the Landing Page and verify native script bubbles
-  await page.getByTestId("landing-lang-kannada").click();
-  await expect(page.getByTestId("landing-preview-bubble")).toContainText("kn-IN");
-  await page.getByTestId("landing-lang-malayalam").click();
-  await expect(page.getByTestId("landing-preview-bubble")).toContainText("ml-IN");
-  await page.getByTestId("landing-lang-telugu").click();
-  await expect(page.getByTestId("landing-preview-bubble")).toContainText("te-IN");
-  await page.getByTestId("landing-lang-hyderabadi").click();
-
-  // Enter the Lock In workspace from the Landing Page hero CTA
-  await page.getByTestId("landing-enter-app").click();
-
-  // Pre-Flight Lock In Checklist is visible immediately on load
-  const checklist = page.getByTestId("lockin-checklist");
-  await expect(checklist).toBeVisible();
-  await expect(checklist.locator(".preflight-steps li")).toHaveCount(3);
-
-  // Add a custom Pre-Flight item
-  await page.getByTestId("preflight-add-input").fill("Fill water bottle");
-  await page.getByTestId("preflight-add-btn").click();
-  await expect(checklist.locator(".preflight-steps li")).toHaveCount(4);
+  // Start a session from Home, then open More options -> Agentic Planner
+  await page.getByTestId("task-input").fill("Study RAG embeddings");
+  await page.getByTestId("cta-primary").click();
+  await expect(page.locator(".result-panel")).toBeVisible();
+  await page.getByTestId("more-options").locator("summary").first().click();
 
   // Ask the Agentic Planner for a cooking plan
   await page.getByTestId("agentic-input").fill("Help me make a 35 min Hyderabadi chicken biryani cooking plan");
@@ -94,6 +84,7 @@ test("always-visible Lock In checklist + Agentic Cooking Plan auto-starts timer"
   await page.getByTestId("agentic-start-now").click();
 
   await expect(page.locator(".result-panel")).toBeVisible();
+  await page.getByTestId("more-options").locator("summary").first().click();
   await expect(page.getByTestId("plan-prep-box")).toBeVisible();
   await expect(page.locator(".steps li")).toHaveCount(3);
   await expect(page.getByTestId("timer-card")).toHaveAttribute("data-phase", "running");
@@ -119,8 +110,8 @@ test("multi-person Co-op Lock In Squad room create, add buddy, and nudge", async
   await page.getByTestId("coop-nudge-send").click();
   await expect(page.getByTestId("coop-nudge-feed")).toContainText("No reels until step 3!");
 
-  // Switch back to Lock In tab -> live Co-op room banner stays visible
-  await page.getByRole("tab", { name: /Lock In/ }).click();
+  // Switch back to Home tab -> live Co-op room banner stays visible
+  await page.getByRole("tab", { name: /Home/ }).click();
   await expect(page.getByTestId("coop-live-banner")).toContainText("LOCK-E2E1");
 });
 
@@ -165,12 +156,13 @@ test("sarvam prism teach back, mayura translation, and dictate brain-dump to che
   await page.getByTestId("doc-ai-translate").click();
   await expect(page.getByTestId("doc-ai-translated")).toContainText("[Mayura");
 
-  // Load Dictate checklist into Lock In
+  // Load Dictate checklist into Home
   await page.getByTestId("dictate-launch-checklist").click();
   await expect(page.locator(".result-panel")).toBeVisible();
   await expect(page.locator(".steps li")).toHaveCount(2);
 
-  // 2) Mayura 1-click Plan Translate on active plan
+  // 2) Mayura 1-click Plan Translate on active plan (inside More options)
+  await page.getByTestId("more-options").locator("summary").first().click();
   await page.getByTestId("translate-plan-btn").click();
   await expect(page.locator(".steps li").first()).toContainText("[Mayura");
 
@@ -185,8 +177,8 @@ test("sarvam prism teach back, mayura translation, and dictate brain-dump to che
   await expect(page.getByTestId("prism-meter")).toContainText("EPIC RARITY BOOST");
   await page.getByRole("button", { name: "Close", exact: true }).click();
 
-  // Dismiss the card drop pack triggered by passing Teach Back
-  await page.getByRole("button", { name: "Later", exact: true }).click();
+  // Dismiss the card drop CTA if shown
+  await expect(page.getByTestId("open-card-drop")).toBeVisible();
 
   // 4) Mayura real-time Squad nudge translation
   await page.getByRole("tab", { name: /Squad/ }).click();

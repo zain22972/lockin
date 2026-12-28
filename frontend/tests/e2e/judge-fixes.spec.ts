@@ -9,27 +9,32 @@ const CORS = {
 
 async function submitTask(page: import("@playwright/test").Page, task: string) {
   await page.getByTestId("task-input").fill(task);
-  await page.getByRole("button", { name: "Lock in task" }).click();
+  await page.getByTestId("cta-primary").click();
   await expect(page.locator(".result-panel")).toBeVisible();
 }
 
 test.describe("judge-risk fixes (honest status + badges)", () => {
   test("mode badge shows Demo mode and result badge shows MOCK for mock responses", async ({ page }) => {
     await mockApi(page);
-    await page.goto("/?seed=0&language=english&tab=lockin");
+    await page.goto("/?seed=0&language=english&tab=home");
 
-    await expect(page.getByTestId("mode-badge")).toContainText("Demo mode");
-    await expect(page.getByTestId("mode-badge")).toHaveAttribute("data-kind", "mock");
+    await page.getByTestId("open-drawer").click();
+    const drawer = page.getByTestId("bot-drawer");
+    await expect(drawer.getByTestId("mode-badge")).toContainText("Demo mode");
+    await expect(drawer.getByTestId("mode-badge")).toHaveAttribute("data-kind", "mock");
+    await page.keyboard.press("Escape");
 
     await submitTask(page, "Study RAG embeddings tonight");
+    await page.getByTestId("more-options").locator("summary").first().click();
     await expect(page.getByTestId("result-source")).toContainText("MOCK");
     await expect(page.getByTestId("result-source")).toHaveAttribute("data-kind", "mock");
   });
 
   test("a live Sarvam source is labelled LIVE, never MOCK", async ({ page }) => {
     await mockApi(page, { source: "sarvam-105b-conversations" });
-    await page.goto("/?seed=0&language=english&tab=lockin");
+    await page.goto("/?seed=0&language=english&tab=home");
     await submitTask(page, "Finish DBMS normalization assignment");
+    await page.getByTestId("more-options").locator("summary").first().click();
     await expect(page.getByTestId("result-source")).toContainText("LIVE");
     await expect(page.getByTestId("result-source")).toHaveAttribute("data-kind", "live");
   });
@@ -39,9 +44,9 @@ test.describe("judge-risk fixes (honest status + badges)", () => {
     await page.route("**/task", (route) =>
       route.fulfill({ status: 500, headers: CORS, contentType: "text/html", body: "<html>{oops}</html>" }),
     );
-    await page.goto("/?seed=0&language=english&tab=lockin");
+    await page.goto("/?seed=0&language=english&tab=home");
     await page.getByTestId("task-input").fill("Write history essay");
-    await page.getByRole("button", { name: "Lock in task" }).click();
+    await page.getByTestId("cta-primary").click();
 
     const banner = page.locator(".error-banner");
     await expect(banner).toBeVisible();
@@ -54,24 +59,28 @@ test.describe("judge-risk fixes (honest status + badges)", () => {
   test("toasts are queued (one at a time) instead of overwriting each other", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await mockApi(page);
-    await page.goto("/?seed=0&language=english&tab=lockin");
+    await page.goto("/?seed=0&language=english&tab=home");
     await submitTask(page, "Study RAG embeddings tonight");
 
+    // Finish session -> ResultCard -> Challenge a friend copies a v1 URL without private task text
+    await page.getByTestId("cta-secondary").click();
+    await expect(page.getByTestId("result-card")).toBeVisible();
     await page.getByTestId("challenge-share").click();
     await expect(page.getByTestId("toast-stack")).toContainText("Challenge link copied");
     const clipboard = await page.evaluate(() => navigator.clipboard.readText());
-    expect(clipboard).toContain("?challenge=");
-    expect(clipboard).toContain("from=Zain");
+    expect(clipboard).toContain("?challenge=v1");
+    expect(clipboard).toContain("code=LOCK-");
+    expect(clipboard).not.toContain("Study RAG");
   });
 });
 
 test.describe("judge-risk fixes (P0 flows)", () => {
   test("app-level mini timer follows you to other tabs and can pause/resume", async ({ page }) => {
     await mockApi(page);
-    await page.goto("/?seed=0&language=english&tab=lockin");
+    await page.goto("/?seed=0&language=english&tab=home");
     await expect(page.getByTestId("mini-timer")).toBeHidden();
 
-    await page.getByRole("button", { name: "▶ START" }).click();
+    await submitTask(page, "Study RAG embeddings tonight");
     await expect(page.getByTestId("timer-card")).toHaveAttribute("data-phase", "running");
 
     await page.getByRole("tab", { name: /Cards/ }).click();
@@ -79,7 +88,7 @@ test.describe("judge-risk fixes (P0 flows)", () => {
     await expect(page.getByTestId("mini-timer-clock")).not.toHaveText("00:00");
 
     await page.getByTestId("mini-timer-toggle").click();
-    await page.getByRole("tab", { name: /Lock In/ }).click();
+    await page.getByRole("tab", { name: /Home/ }).click();
     await expect(page.getByTestId("timer-card")).toHaveAttribute("data-phase", "paused");
   });
 
@@ -112,9 +121,10 @@ test.describe("judge-risk fixes (P0 flows)", () => {
 test.describe("judge-risk fixes (P1 flows)", () => {
   test("boss verdict is shown before the card claim; claim then drops the pack", async ({ page }) => {
     await mockApi(page);
-    await page.goto("/?seed=0&language=english&tab=lockin");
+    await page.goto("/?seed=0&language=english&tab=home");
     await submitTask(page, "Study RAG embeddings, I keep scrolling");
 
+    await page.getByTestId("more-options").locator("summary").first().click();
     await page.getByTestId("open-bossfight").click();
     await expect(page.getByTestId("bossfight-dialog")).toBeVisible();
     await page
@@ -127,6 +137,7 @@ test.describe("judge-risk fixes (P1 flows)", () => {
     await expect(page.locator(".pack-modal")).toHaveCount(0);
 
     await page.getByTestId("boss-claim").click();
+    await page.getByTestId("open-card-drop").click();
     await expect(page.locator(".pack-modal")).toBeVisible();
     await expect(page.locator(".pack-modal")).toContainText("NEW DROP!");
   });
@@ -136,46 +147,49 @@ test.describe("judge-risk fixes (P1 flows)", () => {
     await page.goto("/?seed=0&language=english&tab=cards");
     await expect(page.getByTestId("ledger-empty")).toHaveCount(0); // not on stats tab, just sanity
     await page.getByTestId("claim-starter-pack").click();
+    await page.getByTestId("open-card-drop").click();
     await page.getByRole("button", { name: "TAP TO OPEN PACK" }).click();
     await page.getByRole("button", { name: /ADD TO BINDER/ }).click();
 
     // Persisted across reloads.
     await page.reload();
-    await page.getByRole("tab", { name: /Stats/ }).click();
+    await page.getByRole("tab", { name: /More/ }).click();
+    await page.getByTestId("more-tab-stats").click();
     await expect(page.getByTestId("aura-ledger")).toBeVisible();
     await expect(page.getByTestId("ledger-row").first()).toContainText("Card drop:");
   });
 
-  test("guided tour offers an opt-in demo that actually runs a task", async ({ page }) => {
+  test("guided tour Try it fills the composer and focuses START LOCK IN without calling API", async ({ page }) => {
     await mockApi(page);
     await page.goto("/");
     await expect(page.getByTestId("onboarding-tour")).toBeVisible();
-    await page.getByTestId("tour-start-demo").click();
+    await page.getByTestId("tour-next").click();
+    await page.getByTestId("tour-next").click();
+    await page.getByTestId("tour-next").click();
     await expect(page.getByTestId("onboarding-tour")).toBeHidden();
-    await expect(page.locator(".result-panel")).toBeVisible();
-    await expect(page.getByTestId("task-input")).toHaveValue("");
-    await expect(page.locator(".steps li")).toHaveCount(3);
-    await expect(page.getByTestId("result-source")).toContainText("MOCK");
+    await expect(page.getByTestId("task-input")).toHaveValue("Study RAG, I keep scrolling");
+    await expect(page.locator(".result-panel")).toHaveCount(0);
   });
 
-  test("challenge share URL opens a banner that accepts into Lock In", async ({ page }) => {
+  test("challenge share URL opens a gate that accepts into Home", async ({ page }) => {
     await mockApi(page);
     await page.goto("/?challenge=Study%20DBMS%20normalization&from=Zaid&tab=lockin");
 
-    const banner = page.getByTestId("challenge-banner");
-    await expect(banner).toBeVisible();
-    await expect(banner).toContainText("Zaid");
-    await expect(banner).toContainText("Study DBMS normalization");
-    await expect(page).toHaveTitle(/Zaid challenged you on LOCK IN/);
+    const gate = page.getByTestId("challenge-gate");
+    await expect(gate).toBeVisible();
+    await expect(gate).toContainText("Zaid");
+    await expect(gate).toContainText("Study DBMS normalization");
+    await expect(page).toHaveTitle(/Zaid challenged you · LOCK IN/);
 
     await page.getByTestId("accept-challenge").click();
-    await expect(banner).toHaveCount(0);
-    await expect(page.locator(".result-panel")).toBeVisible();
+    await expect(page.getByTestId("onboarding-tour")).toBeVisible();
+    await page.getByTestId("tour-skip").click();
+    await expect(page.getByTestId("task-input")).toHaveValue("Study DBMS normalization");
   });
 
   test("switching language translates the existing roast + steps via Mayura (no re-plan)", async ({ page }) => {
     const calls = await mockApi(page);
-    await page.goto("/?seed=0&language=english&tab=lockin");
+    await page.goto("/?seed=0&language=english&tab=home");
     await submitTask(page, "Study RAG embeddings tonight");
 
     await page.getByTestId("open-drawer").click();

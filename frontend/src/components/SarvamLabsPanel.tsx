@@ -722,7 +722,7 @@ export function SarvamLabsPanel({
                 Mode: <b>{agentStatus?.configured ? "Configured (SDK ready)" : "Mock Skeleton"}</b>
               </span>
             </div>
-            {agentStatus && agentStatus.missing_env.length > 0 && (
+            {agentStatus && Array.isArray(agentStatus.missing_env) && agentStatus.missing_env.length > 0 && (
               <div className="muted labs-env-hint">
                 Optional env vars for live Samvaad: <code>{agentStatus.missing_env.join(", ")}</code>
               </div>
