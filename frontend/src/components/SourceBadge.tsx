@@ -41,17 +41,18 @@ export function SourceBadge({ source, mode, byok = false, prefix, compact = fals
 interface ModeProps {
   mode: string | null | undefined;
   byok?: boolean;
+  testId?: string;
 }
 
 /** Top-bar chip: "🟢 Live Sarvam" vs "🟡 Demo mode". */
-export function ModeBadge({ mode, byok = false }: ModeProps) {
+export function ModeBadge({ mode, byok = false, testId = "mode-badge" }: ModeProps) {
   const info = describeMode(mode, byok);
   return (
     <span
       className={`mode-badge mode-${info.kind}`}
       title={info.detail}
       data-kind={info.kind}
-      data-testid="mode-badge"
+      data-testid={testId}
     >
       <span className="mode-dot" aria-hidden="true" />
       {info.label}

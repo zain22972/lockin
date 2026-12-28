@@ -43,33 +43,60 @@ test("always-visible Lock In checklist + Agentic Cooking Plan auto-starts timer"
   await mockApi(page);
   await page.goto("/");
 
-  // First visit to bare / opens the Guided Onboarding Tour pop-up with Next & Skip options
+  // The first visit gets a compact, linear 3-step guide with Skip on every step.
   await expect(page.getByTestId("onboarding-tour")).toBeVisible();
+  await expect(page.getByTestId("tour-step-title")).toHaveText("Speak your task");
+  await expect(page.getByTestId("tour-skip")).toBeVisible();
   await page.getByTestId("tour-next").click();
-  await expect(page.getByTestId("onboarding-tour")).toContainText("STEP 2 OF 5");
+  await expect(page.getByTestId("tour-step-title")).toHaveText("Bot roasts and plans");
   await page.getByTestId("tour-skip").click();
   await expect(page.getByTestId("onboarding-tour")).toBeHidden();
+  await page.reload();
+  await expect(page.getByTestId("onboarding-tour")).toBeHidden();
 
-  // Guide button in the top bar can reopen the tour anytime
-  await page.getByTestId("open-guide").click();
-  await expect(page.getByTestId("onboarding-tour")).toBeVisible();
+  // The Overview has one primary action; secondary stats, badges and destinations stay collapsed.
+  await expect(page.getByTestId("landing-page")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "LOCK IN" })).toBeVisible();
+  await expect(page.getByText("Stop larping. Lock in.", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("landing-enter-app")).toHaveText("START LOCK IN");
+  await expect(page.getByTestId("landing-language-chip")).toBeVisible();
+  await expect(page.getByTestId("header-mode-badge")).toContainText(/Live Sarvam|Demo mode|BYOK/i);
+  await expect(page.getByTestId("header-aura")).toBeVisible();
+  await expect(page.getByTestId("header-momentum")).toBeVisible();
+  await expect(page.getByTestId("header-streak")).toBeVisible();
+  await expect(page.getByTestId("open-drawer")).toContainText("Customize Bot");
+  await page.getByTestId("header-guide").click();
+  await expect(page.getByTestId("tour-step-title")).toHaveText("Speak your task");
   await page.getByTestId("tour-skip").click();
 
-  // Bare / opens the on-brand Landing Page with 7-language preview & 11-product Sarvam roadmap
-  await expect(page.getByTestId("landing-page")).toBeVisible();
+  const explore = page.getByTestId("landing-explore-details");
+  await expect(explore).not.toHaveAttribute("open");
+  await expect(page.getByTestId("landing-sarvam-roadmap")).toBeHidden();
+  await explore.locator("summary").click();
   await expect(page.getByTestId("landing-sarvam-roadmap")).toContainText("Sarvam Prism");
 
-  // Switch to Kannada, Malayalam, and Telugu on the Landing Page and verify native script bubbles
-  await page.getByTestId("landing-lang-kannada").click();
-  await expect(page.getByTestId("landing-preview-bubble")).toContainText("kn-IN");
-  await page.getByTestId("landing-lang-malayalam").click();
-  await expect(page.getByTestId("landing-preview-bubble")).toContainText("ml-IN");
-  await page.getByTestId("landing-lang-telugu").click();
-  await expect(page.getByTestId("landing-preview-bubble")).toContainText("te-IN");
-  await page.getByTestId("landing-lang-hyderabadi").click();
-
-  // Enter the Lock In workspace from the Landing Page hero CTA
+  // The hero opens Lock In and shows exactly two quick task examples.
   await page.getByTestId("landing-enter-app").click();
+  await expect(page.getByRole("tab", { name: /Lock In/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByLabel("Example tasks").locator("button")).toHaveCount(2);
+
+  // Language, character, mood and the manual guide live in Customize.
+  await page.getByRole("tab", { name: /Overview/ }).click();
+  await page.getByTestId("open-drawer").click();
+  const customize = page.getByTestId("bot-drawer");
+  await expect(customize.getByRole("group", { name: "Bot character" })).toBeVisible();
+  await expect(customize).toContainText("Language");
+  await expect(customize).toContainText("Coach mood preview");
+  await customize.getByTestId("open-guide").click();
+  await expect(page.getByTestId("tour-step-title")).toHaveText("Speak your task");
+  await page.getByTestId("tour-next").click();
+  await page.getByTestId("tour-next").click();
+  await expect(page.getByTestId("tour-step-title")).toHaveText("Timer and earn a card");
+  await expect(page.getByTestId("tour-next")).toHaveText("Try it");
+  await expect(page.getByTestId("tour-skip")).toBeVisible();
+  await page.getByTestId("tour-next").click();
+  await expect(page.getByTestId("onboarding-tour")).toBeHidden();
+  await expect(page.getByTestId("task-input")).toHaveValue("Study RAG, I keep scrolling");
 
   // Pre-Flight Lock In Checklist is visible immediately on load
   const checklist = page.getByTestId("lockin-checklist");

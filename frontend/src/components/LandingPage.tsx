@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CARD_CATALOG, cardFromTemplate } from "../lib/cards";
-import { LANGUAGES, LANGUAGE_LABEL, LANGUAGE_NAME, bulbulLanguageCode, defaultBubble, type Language } from "../lib/language";
+import { LANGUAGE_NAME, type Language } from "../lib/language";
 import type { BotCustomization } from "../lib/config";
 import type { Character, Tier } from "../types";
 import { CardView } from "./CardView";
@@ -12,12 +12,8 @@ interface Props {
   customization: BotCustomization;
   tier: Tier;
   cardsOwned: number;
-  onSelectLanguage: (lang: Language) => void;
-  onSelectCharacter: (char: Character) => void;
   onEnterWorkspace: (targetTab?: "lockin" | "squad" | "cards" | "labs" | "roasts" | "stats") => void;
   onOpenCustomize: () => void;
-  playing?: boolean;
-  onSpeakText?: (text: string) => void;
 }
 
 interface SarvamProductItem {
@@ -186,14 +182,9 @@ export function LandingPage({
   customization,
   tier,
   cardsOwned,
-  onSelectLanguage,
-  onSelectCharacter,
   onEnterWorkspace,
   onOpenCustomize,
-  playing = false,
-  onSpeakText,
 }: Props) {
-  const [previewTier, setPreviewTier] = useState<Tier>(tier);
   const [stackFilter, setStackFilter] = useState<"all" | "live" | "planned">("all");
 
   const showcaseCards = SHOWCASE_IDS.map((id) => {
@@ -214,21 +205,11 @@ export function LandingPage({
       {/* ---------- HERO ---------- */}
       <section className="panel landing-hero">
         <div className="landing-hero-copy">
-          <div className="landing-badges">
-            <span className="landing-badge badge-neon">BUILT WITH SARVAM AI</span>
-            <span className="landing-badge badge-cyan">7 INDIAN LANGUAGES</span>
-            <span className="landing-badge badge-pink">LIVE ON VERCEL</span>
-          </div>
-
           <h1 className="landing-title">
-            STOP LARPING. <span>LOCK IN.</span>
+            <span>LOCK IN</span>
           </h1>
 
-          <p className="landing-lead">
-            The Gen Z voice accountability &amp; agentic planning buddy that roasts your excuses in{" "}
-            <b>Hyderabadi, Hinglish, Hindi, English, ಕನ್ನಡ, മലയാളം &amp; తెలుగు</b>, turns messy voice notes or PDFs
-            into timed checklists, and rewards real focus with <b>30 holographic collectible cards</b>.
-          </p>
+          <p className="landing-lead">Stop larping. Lock in.</p>
 
           <div className="landing-cta-row">
             <button
@@ -237,147 +218,83 @@ export function LandingPage({
               onClick={() => onEnterWorkspace("lockin")}
               data-testid="landing-enter-app"
             >
-              🚀 Start Locking In
-            </button>
-            <button
-              type="button"
-              className="btn btn-gold"
-              onClick={() => onEnterWorkspace("cards")}
-              data-testid="landing-open-cards"
-            >
-              🃏 Browse 30 Cards ({cardsOwned}/30)
-            </button>
-            <button
-              type="button"
-              className="btn btn-pink landing-cta-customize"
-              onClick={onOpenCustomize}
-              data-testid="landing-open-customize"
-            >
-              🎛 Customize Bot &amp; Sarvam Key
+              START LOCK IN
             </button>
           </div>
 
-          <div className="landing-stat-strip">
-            <div className="landing-stat">
-              <b>7</b>
-              <span>Languages + Voices</span>
-            </div>
-            <div className="landing-stat">
-              <b>30</b>
-              <span>Series 1 &amp; 2 Cards</span>
-            </div>
-            <div className="landing-stat">
-              <b>{liveCount}/11</b>
-              <span>Sarvam Products Live</span>
-            </div>
-            <div className="landing-stat">
-              <b>Co-op</b>
-              <span>Multiplayer Squads</span>
-            </div>
-          </div>
+          <button
+            type="button"
+            className="landing-language-chip"
+            onClick={onOpenCustomize}
+            aria-label={`Current language ${LANGUAGE_NAME[language]}; open Customize to change`}
+            data-testid="landing-language-chip"
+          >
+            🌐 {LANGUAGE_NAME[language]} <span>Change in Customize</span>
+          </button>
         </div>
 
-        <div className={`landing-hero-stage tier-${previewTier}`}>
-          <div className="landing-stage-controls">
-            <div className="landing-mini-pills" role="group" aria-label="Preview mascot mood">
-              {(
-                [
-                  { id: "bad", label: "🔥 Cooked" },
-                  { id: "mid", label: "👀 Mid" },
-                  { id: "good", label: "⚡ Locked" },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  className={`landing-mini-pill ${previewTier === m.id ? "active" : ""}`}
-                  onClick={() => setPreviewTier(m.id)}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-            <div className="landing-mini-pills" role="group" aria-label="Preview character">
-              <button
-                type="button"
-                className={`landing-mini-pill ${character === "male" ? "active" : ""}`}
-                onClick={() => onSelectCharacter("male")}
-              >
-                🧢 Male
-              </button>
-              <button
-                type="button"
-                className={`landing-mini-pill ${character === "female" ? "active" : ""}`}
-                onClick={() => onSelectCharacter("female")}
-              >
-                💅 Female
-              </button>
-            </div>
-          </div>
-
+        <div className={`landing-hero-stage tier-${tier}`}>
           <div className="landing-mascot-box">
             <Mascot
-              tier={previewTier}
+              tier={tier}
               character={character}
               customization={customization}
-              animation={previewTier === "good" ? "focus" : "idle"}
+              animation={tier === "good" ? "focus" : "idle"}
               className="mascot landing-mascot"
             />
           </div>
+        </div>
+      </section>
 
-          <div className="bubble landing-bubble" data-testid="landing-preview-bubble">
-            <p>“{defaultBubble(language, previewTier, character)}”</p>
-            <div className="landing-bubble-footer">
-              <span className="landing-bubble-meta">
-                {LANGUAGE_NAME[language]} · Bulbul {bulbulLanguageCode(language)}
-              </span>
-              {onSpeakText && (
-                <button
-                  type="button"
-                  className="voice-btn landing-tts-btn"
-                  onClick={() => onSpeakText(defaultBubble(language, previewTier, character))}
-                  disabled={playing}
-                  data-testid="landing-tts-btn"
-                >
-                  {playing ? "🔊 Speaking…" : "🔊 Hear Bot"}
-                </button>
-              )}
+      <details className="landing-explore-details" data-testid="landing-explore-details">
+        <summary className="landing-explore-summary">
+          <span>Explore LOCK IN</span>
+          <span className="landing-explore-hint">Features, stats &amp; rewards</span>
+        </summary>
+        <div className="landing-explore-content">
+          <div className="landing-badges" aria-label="LOCK IN highlights">
+            <span className="landing-badge badge-neon">BUILT WITH SARVAM AI</span>
+            <span className="landing-badge badge-cyan">7 INDIAN LANGUAGES</span>
+            <span className="landing-badge badge-pink">LIVE ON VERCEL</span>
+          </div>
+
+          <section className="panel landing-stat-panel" aria-label="LOCK IN at a glance">
+            <h2 className="landing-kicker">AT A GLANCE</h2>
+            <div className="landing-stat-strip">
+              <div className="landing-stat">
+                <b>7</b>
+                <span>Languages + Voices</span>
+              </div>
+              <div className="landing-stat">
+                <b>30</b>
+                <span>Series 1 &amp; 2 Cards</span>
+              </div>
+              <div className="landing-stat">
+                <b>{liveCount}/11</b>
+                <span>Sarvam Products Live</span>
+              </div>
+              <div className="landing-stat">
+                <b>Co-op</b>
+                <span>Multiplayer Squads</span>
+              </div>
             </div>
-          </div>
-        </div>
-      </section>
+          </section>
 
-      {/* ---------- INTERACTIVE 7-LANGUAGE BAR ---------- */}
-      <section className="panel landing-lang-panel" data-testid="landing-lang-switcher">
-        <div className="landing-section-head">
-          <div>
-            <span className="landing-kicker">MULTILINGUAL BY DEFAULT · SARVAM 105B + SAARAS + BULBUL</span>
-            <h2 className="section-title">SPEAK YOUR LANGUAGE — 7 MODES LIVE</h2>
-          </div>
-          <span className="agentic-badge">NEW: ಕನ್ನಡ · മലയാളം · తెలుగు</span>
-        </div>
-
-        <p className="muted landing-sub">
-          Tap any language below to switch LOCK IN immediately — live voice streaming, coach roasts, prep checklists,
-          check-ins, reminders, and Bulbul v4 Flash speech all follow your pick.
-        </p>
-
-        <div className="landing-lang-grid" role="group" aria-label="Select LOCK IN language">
-          {LANGUAGES.map((lang) => (
-            <button
-              key={lang}
-              type="button"
-              className={`landing-lang-chip ${language === lang ? "active" : ""}`}
-              aria-pressed={language === lang}
-              onClick={() => onSelectLanguage(lang)}
-              data-testid={`landing-lang-${lang}`}
-            >
-              <span className="landing-lang-native">{LANGUAGE_LABEL[lang]}</span>
-              <span className="landing-lang-code">{bulbulLanguageCode(lang)}</span>
+          <section className="panel landing-lang-panel" data-testid="landing-lang-switcher">
+            <div className="landing-section-head">
+              <div>
+                <span className="landing-kicker">MULTILINGUAL BY DEFAULT · SARVAM 105B + SAARAS + BULBUL</span>
+                <h2 className="section-title">SPEAK YOUR LANGUAGE — 7 MODES LIVE</h2>
+              </div>
+              <span className="agentic-badge">ಕನ್ನಡ · മലയാളം · తెలుగు</span>
+            </div>
+            <p className="muted landing-sub">
+              Coach language and matching voice are managed in Customize. Your current selection is {LANGUAGE_NAME[language]}.
+            </p>
+            <button type="button" className="btn btn-ghost" onClick={onOpenCustomize} data-testid="landing-open-customize">
+              Open language &amp; voice settings →
             </button>
-          ))}
-        </div>
-      </section>
+          </section>
 
       {/* ---------- HOW THE LOOP WORKS ---------- */}
       <section className="panel landing-loop-panel">
@@ -454,7 +371,7 @@ export function LandingPage({
             <h2 className="section-title">COLLECT ALL 30 HOLOGRAPHIC CARDS</h2>
           </div>
           <button type="button" className="btn btn-gold" onClick={() => onEnterWorkspace("cards")}>
-            Open Full Binder →
+            Open Full Binder ({cardsOwned}/30) →
           </button>
         </div>
         <p className="muted landing-sub">
@@ -537,6 +454,8 @@ export function LandingPage({
           </div>
         </div>
       </section>
+        </div>
+      </details>
     </div>
   );
 }

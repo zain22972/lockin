@@ -29,6 +29,7 @@ interface Props {
   onRoastIntensityChange: (value: number) => void;
   playing: boolean;
   onPreviewVoice: () => void;
+  onOpenGuide: () => void;
   demo: {
     done: number;
     delayed: number;
@@ -81,6 +82,7 @@ export function BotDrawer({
   onRoastIntensityChange,
   playing,
   onPreviewVoice,
+  onOpenGuide,
   demo,
 }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -89,6 +91,11 @@ export function BotDrawer({
   useDialogFocus(open, panelRef, onClose);
   const [apiKeyDraft, setApiKeyDraft] = useState(() => getSessionSarvamKey());
   const [apiKeySaved, setApiKeySaved] = useState(() => Boolean(getSessionSarvamKey()));
+  const [previewMood, setPreviewMood] = useState<Tier>(tier);
+
+  useEffect(() => {
+    if (open) setPreviewMood(tier);
+  }, [open, tier]);
 
   // Dynamic layout: measure the modal itself (not the window) so it reflows correctly when zoomed or split-screen.
   useEffect(() => {
@@ -139,10 +146,10 @@ export function BotDrawer({
         </header>
 
         <div ref={gridRef} className={`customize-modal-grid ${compact ? "is-compact" : ""}`}>
-          <div className={`customize-preview-col tier-${tier}`}>
+          <div className={`customize-preview-col tier-${previewMood}`}>
             <div className="customize-preview-stage">
               <Mascot
-                tier={tier}
+                tier={previewMood}
                 character={character}
                 customization={look}
                 animation="idle"
@@ -192,6 +199,32 @@ export function BotDrawer({
             <p className="drawer-hint">
               {PERSONAS[character].label} — {PERSONAS[character].description}
             </p>
+          </section>
+
+          <section className="drawer-section" aria-labelledby="drawer-mood-title">
+            <h3 className="drawer-subtitle" id="drawer-mood-title">
+              Coach mood preview
+            </h3>
+            <div className="segmented" role="group" aria-label="Preview coach mood">
+              {(
+                [
+                  { id: "bad", label: "🔥 Cooked" },
+                  { id: "mid", label: "👀 Mid" },
+                  { id: "good", label: "⚡ Locked" },
+                ] as const
+              ).map((mood) => (
+                <button
+                  key={mood.id}
+                  type="button"
+                  className={previewMood === mood.id ? "seg active" : "seg"}
+                  aria-pressed={previewMood === mood.id}
+                  onClick={() => setPreviewMood(mood.id)}
+                >
+                  {mood.label}
+                </button>
+              ))}
+            </div>
+            <p className="drawer-hint">Preview only — your live mood still follows your Momentum.</p>
           </section>
 
           <section className="drawer-section" aria-labelledby="drawer-look-title">
@@ -356,6 +389,16 @@ export function BotDrawer({
             </p>
             <button type="button" className="btn btn-neon drawer-voice-btn" onClick={onPreviewVoice} disabled={playing}>
               {playing ? "🔊 Playing…" : "▶ Preview coach voice"}
+            </button>
+          </section>
+
+          <section className="drawer-section" aria-labelledby="drawer-guide-title">
+            <h3 className="drawer-subtitle" id="drawer-guide-title">
+              First-time guide
+            </h3>
+            <p className="drawer-hint">Replay the short 3-step walkthrough whenever you need it.</p>
+            <button type="button" className="btn btn-ghost" onClick={onOpenGuide} data-testid="open-guide">
+              Open the guide
             </button>
           </section>
 

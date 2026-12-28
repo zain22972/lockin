@@ -405,6 +405,7 @@ export default function App() {
 
   /* session state */
   const [result, setResult] = useState<TaskResponse | null>(boot.result);
+  const [sessionShareVisible, setSessionShareVisible] = useState(false);
   const [activeTask, setActiveTask] = useState(boot.activeTask);
   const [planAt, setPlanAt] = useState(boot.planAt);
   const [done, setDone] = useState(boot.done);
@@ -498,7 +499,6 @@ export default function App() {
   /** Sticky top bar: the sticky tab rail sits right below it (height published as a CSS var). */
   const topbarRef = useRef<HTMLElement | null>(null);
   const [ledger, setLedger] = useState<LedgerEntry[]>(() => loadLedger());
-  const [auraFlash, setAuraFlash] = useState(false);
   const [coopNotice, setCoopNotice] = useState<string | null>(null);
   const [challenge, setChallenge] = useState<{ task: string; from: string } | null>(boot.challenge);
   const [permission, setPermission] = useState<NotificationSupport>(() => browserNotificationPermission());
@@ -529,6 +529,11 @@ export default function App() {
   }
   const [bossFightRound, setBossFightRound] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  function openGuideFromCustomize() {
+    setDrawerOpen(false);
+    setTourOpen(true);
+  }
 
   /* refs that stay synchronous for timers / immediate dedupe */
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -675,11 +680,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (progress.aura <= 0) return;
-    setAuraFlash(true);
-    const id = window.setTimeout(() => setAuraFlash(false), 900);
-    return () => window.clearTimeout(id);
-  }, [progress.aura]);
+    if (!sessionShareVisible || packOpen || activeCard || cardQueue.length > 0) return;
+    const frame = window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('[data-testid="session-share-card"]')?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [sessionShareVisible, packOpen, activeCard, cardQueue.length]);
 
   /* honest data-source mode (server key vs BYOK vs mock) — refreshed on mount + when the tab regains focus */
   useEffect(() => {
@@ -1052,6 +1061,7 @@ export default function App() {
     const at = Date.now();
     clearInfoToasts(); // the plan itself replaces "Heard …" / loading chatter
     setResult(res);
+    setSessionShareVisible(false);
     setActiveTask(rawTask);
     setPlanAt(at);
     setLastActivityAt(at);
@@ -1227,6 +1237,7 @@ export default function App() {
     setStreak(nextStreak);
     setLastActivityAt(at);
     setLastAuraGain(gain);
+    setSessionShareVisible(true);
     logTranscript("system", `Lock In session complete! +${gain} aura · streak ${nextStreak} 🔥 · +10 momentum.`, at);
     pushLedger({ at, unit: "aura", amount: gain, label: `Lock In session complete (${tier} mood)` });
     pushLedger({ at: at + 1, unit: "momentum", amount: 10, label: "Focus timer completed" });
@@ -1242,6 +1253,7 @@ export default function App() {
 
   function handleTimerStart() {
     applyMomentum("timer_started", "timer started");
+    setSessionShareVisible(false);
     setLastActivityAt(Date.now());
   }
 
@@ -1401,7 +1413,12 @@ export default function App() {
     closeTour();
     setTab("lockin");
     setChallenge(null);
-    void runText("Study RAG embeddings, I keep scrolling");
+    setTaskInput("Study RAG, I keep scrolling");
+    window.setTimeout(() => {
+      const input = document.getElementById("task-input");
+      input?.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (input instanceof HTMLElement) input.focus({ preventScroll: true });
+    }, 80);
   }
 
   useEffect(() => {
@@ -1579,8 +1596,17 @@ export default function App() {
   function resultShareText() {
     const r = result;
     return r
-      ? `LOCK IN Bot says: "${r.roast}" → ${r.steps.length} steps broken down, ${stateLabel} status (${score} score). Stop larping. Lock in. #SarvamAI @SarvamAI @SarvamForDevs`
-      : `Stop larping. Lock in. ${stateLabel} · ${score} score on LOCK IN #SarvamAI @SarvamAI @SarvamForDevs`;
+      ? `LOCK IN session complete · ${progress.aura} Aura · ${progress.streak} streak · ${stateLabel} bot. "${r.roast}" Stop larping. Lock in. ${window.location.origin}`
+      : `LOCK IN · ${progress.aura} Aura · ${progress.streak} streak · ${stateLabel} bot. Stop larping. Lock in. ${window.location.origin}`;
+  }
+
+  async function copySessionResult() {
+    try {
+      await navigator.clipboard.writeText(resultShareText());
+      showPlainToast("Session result copied — task details stay private.");
+    } catch {
+      showPlainToast("Copy blocked — long-press the result card text to copy it.");
+    }
   }
 
   useDialogFocus(activeCard !== null, packPanelRef, closeActiveCard);
@@ -1599,24 +1625,30 @@ export default function App() {
           LOCK<span>IN</span>
         </button>
         <div className="top-stats">
-          <ModeBadge mode={serverMode} byok={Boolean(getSessionSarvamKey())} />
-          <span className={`pill pill-aura ${auraFlash ? "pill-flash" : ""}`} title="Aura points" data-testid="aura-pill">
+          <ModeBadge
+            mode={serverMode}
+            byok={Boolean(getSessionSarvamKey())}
+            testId="header-mode-badge"
+          />
+          <span className="pill pill-aura header-stat-pill" title="Aura" data-testid="header-aura">
             ⚡ {progress.aura}
           </span>
-          <span className={`pill pill-momentum mood-${tier}`} title="Momentum score (0–100)" data-testid="momentum-pill">
+          <span className="pill pill-momentum header-stat-pill" title="Momentum" data-testid="header-momentum">
             💪 {score}
           </span>
-          <span className="pill pill-streak" title="Streak">
+          <span className="pill pill-streak header-stat-pill" title="Streak" data-testid="header-streak">
             🔥 {progress.streak}
           </span>
+        </div>
+        <div className="topbar-actions">
           <button
             type="button"
-            className="customize-btn guide-btn"
+            className="header-guide-btn"
             onClick={() => setTourOpen(true)}
             aria-haspopup="dialog"
-            data-testid="open-guide"
+            data-testid="header-guide"
           >
-            ❓ Guide
+            ? Guide
           </button>
           <button
             type="button"
@@ -1703,15 +1735,16 @@ export default function App() {
                 .filter((id): id is string => Boolean(id)),
             ).size
           }
-          onSelectLanguage={(lang) => patchSettings({ language: lang })}
-          onSelectCharacter={(char) => patchSettings({ character: char })}
           onEnterWorkspace={(targetTab = "lockin") => setTab(targetTab)}
           onOpenCustomize={() => setDrawerOpen(true)}
-          playing={playing}
-          onSpeakText={(txt) => void speakText(txt)}
         />
       )}
-      {tab === "home" && <AboutMe />}
+      {tab === "home" && (
+        <details className="landing-about-details">
+          <summary>About the maker</summary>
+          <AboutMe />
+        </details>
+      )}
 
       {/* ---------- LOCK IN TAB ---------- */}
       {tab === "lockin" && (
@@ -1917,7 +1950,57 @@ export default function App() {
               >
                 ⚔️ Challenge a friend (share link)
               </button>
-              <ShareRow text={resultShareText()} onToast={showPlainToast} />
+              {sessionShareVisible && (
+                <section className="session-share-card" data-testid="session-share-card" aria-label="Session result card">
+                  <div className="session-share-kicker">SESSION COMPLETE · SHARE CARD</div>
+                  <div className="session-share-stats">
+                    <div>
+                      <span>⚡ Aura</span>
+                      <strong>{progress.aura}</strong>
+                    </div>
+                    <div>
+                      <span>🔥 Streak</span>
+                      <strong>{progress.streak}</strong>
+                    </div>
+                    <div>
+                      <span>🤖 Bot state</span>
+                      <strong>{stateLabel}</strong>
+                    </div>
+                  </div>
+                  <blockquote className="session-share-roast">“{result.roast}”</blockquote>
+                  <a className="session-share-link" href={window.location.origin} target="_blank" rel="noreferrer">
+                    {window.location.origin}
+                  </a>
+                  <div className="share-row session-share-actions">
+                    <a
+                      className="share-btn wa"
+                      href={`https://wa.me/?text=${encodeURIComponent(resultShareText())}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      data-testid="session-share-whatsapp"
+                    >
+                      WhatsApp
+                    </a>
+                    <a
+                      className="share-btn x"
+                      href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(resultShareText())}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      data-testid="session-share-x"
+                    >
+                      X
+                    </a>
+                    <button
+                      className="share-btn"
+                      onClick={() => void copySessionResult()}
+                      type="button"
+                      data-testid="session-share-copy"
+                    >
+                      Copy
+                    </button>
+                  </div>
+                </section>
+              )}
             </section>
           )}
 
@@ -1991,8 +2074,8 @@ export default function App() {
               </button>
             </div>
             {!taskInput.trim() && !loading && (
-              <div className="quick-tasks" aria-label="Quick start tasks">
-                {QUICK_TASKS.map((qt) => (
+              <div className="quick-tasks" aria-label="Example tasks">
+                {QUICK_TASKS.slice(0, 2).map((qt) => (
                   <button
                     key={qt}
                     type="button"
@@ -2093,6 +2176,10 @@ export default function App() {
       {tab === "stats" && (
         <section className="panel">
           <h2 className="section-title">YOUR STATS</h2>
+          <div className="stats-mode-row">
+            <span>Connection mode</span>
+            <ModeBadge mode={serverMode} byok={Boolean(getSessionSarvamKey())} />
+          </div>
           <div className="stat-grid">
             <div className="stat-card">
               <span className="stat-num">💪 {score}</span>
@@ -2316,6 +2403,7 @@ export default function App() {
         onRoastIntensityChange={setRoastIntensity}
         playing={playing}
         onPreviewVoice={() => void playCoach()}
+        onOpenGuide={openGuideFromCustomize}
         demo={{
           done,
           delayed,
@@ -2357,8 +2445,7 @@ export default function App() {
       <OnboardingTour
         open={tourOpen}
         onClose={closeTour}
-        onJumpToTab={(nextTab) => setTab(nextTab)}
-        onStartDemo={startGuidedDemo}
+        onTryIt={startGuidedDemo}
       />
 
       {roastToast && (

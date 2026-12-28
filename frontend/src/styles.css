@@ -7637,3 +7637,437 @@ body {
     width: 100%;
   }
 }
+
+
+/* ---------- Scoped declutter, guide and session-share refinements ---------- */
+.landing-hero {
+  min-height: min(560px, calc(100svh - var(--topbar-h, 72px) - 112px));
+  align-items: center;
+  padding: clamp(18px, 3vw, 34px);
+}
+
+.landing-hero-copy {
+  gap: 15px;
+}
+
+.landing-title {
+  font-size: clamp(42px, 7vw, 68px);
+}
+
+.landing-lead {
+  font-size: clamp(17px, 2vw, 21px);
+  font-weight: 800;
+  letter-spacing: 0.2px;
+}
+
+.landing-cta-row {
+  width: 100%;
+}
+
+.landing-cta-main {
+  width: min(100%, 360px);
+  min-height: 58px;
+  font-size: 18px;
+  letter-spacing: 0.7px;
+}
+
+.landing-language-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.24);
+  color: var(--muted);
+  font: 700 11px/1.2 var(--font-body);
+  cursor: pointer;
+}
+
+.landing-language-chip span {
+  color: var(--cyan);
+}
+
+.landing-language-chip:hover,
+.landing-language-chip:focus-visible {
+  border-color: var(--cyan);
+  color: var(--text);
+  outline: none;
+}
+
+.landing-hero-stage {
+  min-height: 300px;
+  justify-content: center;
+}
+
+.landing-mascot-box {
+  width: clamp(190px, 25vw, 250px);
+}
+
+.landing-explore-details,
+.landing-about-details {
+  margin-top: 14px;
+}
+
+.landing-explore-summary,
+.landing-about-details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 11px 15px;
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+  font-weight: 900;
+  cursor: pointer;
+  list-style: none;
+}
+
+.landing-explore-summary::-webkit-details-marker,
+.landing-about-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.landing-explore-summary::after,
+.landing-about-details > summary::after {
+  content: "+";
+  color: var(--neon);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.landing-explore-details[open] > .landing-explore-summary::after,
+.landing-about-details[open] > summary::after {
+  content: "−";
+}
+
+.landing-explore-hint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.landing-explore-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 14px;
+}
+
+.landing-stat-panel {
+  margin: 0;
+}
+
+.landing-stat-panel .landing-kicker {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.landing-about-details > .about-me {
+  margin-top: 12px;
+}
+
+.stats-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 11px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.session-share-card {
+  margin-top: 14px;
+  padding: 14px;
+  border: 2px solid var(--neon);
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 100% 0%, rgba(212, 255, 63, 0.12), transparent 42%),
+    linear-gradient(145deg, var(--panel-2), rgba(12, 12, 25, 0.96));
+  box-shadow: 4px 4px 0 #000;
+}
+
+.session-share-kicker {
+  margin-bottom: 10px;
+  color: var(--neon);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.9px;
+}
+
+.session-share-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.session-share-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 11px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.session-share-stats span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.session-share-stats strong {
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.session-share-roast {
+  margin: 11px 0 8px;
+  padding-left: 10px;
+  border-left: 3px solid var(--pink);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.session-share-link {
+  color: var(--cyan);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.session-share-actions {
+  margin-top: 11px;
+}
+
+.tour-dialog {
+  width: min(510px, calc(100vw - 28px));
+  max-height: calc(100vh - 28px);
+  overflow-y: auto;
+}
+
+.tour-detail {
+  margin: 10px 0 4px;
+  padding: 11px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.tour-footer .btn {
+  min-height: 44px;
+}
+
+@supports (height: 100dvh) {
+  .landing-hero {
+    min-height: min(560px, calc(100dvh - var(--topbar-h, 72px) - 112px));
+  }
+  .tour-dialog {
+    max-height: calc(100dvh - 28px);
+  }
+}
+
+@media (min-width: 1024px) {
+  .landing-hero-stage {
+    min-height: 340px;
+  }
+}
+
+@media (max-width: 600px) {
+  .landing-hero {
+    gap: 12px;
+    padding: 17px;
+  }
+
+  .landing-hero-stage {
+    min-height: 230px;
+    padding: 8px;
+  }
+
+  .landing-mascot-box {
+    width: min(190px, 58vw);
+  }
+
+  .landing-explore-summary,
+  .landing-about-details > summary {
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+
+  .landing-explore-hint {
+    font-size: 10px;
+  }
+
+  .session-share-card {
+    padding: 11px;
+  }
+
+  .session-share-stats {
+    gap: 5px;
+  }
+
+  .session-share-stats > div {
+    padding: 7px 6px;
+  }
+
+  .session-share-stats span {
+    font-size: 9px;
+  }
+
+  .session-share-stats strong {
+    font-size: 12px;
+  }
+}
+
+/* ---------- Reference-style status header ---------- */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+
+.top-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.header-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.header-stat-pill.pill-aura {
+  color: var(--gold);
+  background: rgba(88, 65, 7, 0.32);
+}
+
+.header-stat-pill.pill-momentum {
+  color: var(--cyan);
+  background: rgba(6, 34, 43, 0.72);
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.header-guide-btn {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  padding: 8px 11px;
+  color: var(--text);
+  background: rgba(12, 18, 31, 0.72);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 850;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.header-guide-btn:hover {
+  border-color: var(--cyan);
+  background: rgba(12, 27, 39, 0.9);
+}
+
+.header-guide-btn:focus-visible,
+.topbar-actions .customize-btn:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.topbar-actions .customize-btn {
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px 10px;
+  }
+
+  .topbar > .brand {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  .topbar-actions {
+    grid-column: 2;
+    grid-row: 1;
+    gap: 6px;
+    margin-left: 0;
+  }
+
+  .top-stats {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
+    gap: 6px;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .top-stats::-webkit-scrollbar {
+    display: none;
+  }
+
+  .header-stat-pill,
+  .mode-badge {
+    flex: 0 0 auto;
+    font-size: 11px;
+    padding: 6px 8px;
+  }
+
+  .header-guide-btn {
+    padding: 7px 8px;
+    font-size: 11px;
+  }
+
+  .topbar-actions .customize-btn {
+    padding: 7px 9px;
+    font-size: 11px;
+  }
+}

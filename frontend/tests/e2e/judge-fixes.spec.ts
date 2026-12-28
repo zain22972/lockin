@@ -17,10 +17,12 @@ test.describe("judge-risk fixes (honest status + badges)", () => {
   test("mode badge shows Demo mode and result badge shows MOCK for mock responses", async ({ page }) => {
     await mockApi(page);
     await page.goto("/?seed=0&language=english&tab=lockin");
+    await page.getByRole("tab", { name: /Stats/ }).click();
 
     await expect(page.getByTestId("mode-badge")).toContainText("Demo mode");
     await expect(page.getByTestId("mode-badge")).toHaveAttribute("data-kind", "mock");
 
+    await page.getByRole("tab", { name: /Lock In/ }).click();
     await submitTask(page, "Study RAG embeddings tonight");
     await expect(page.getByTestId("result-source")).toContainText("MOCK");
     await expect(page.getByTestId("result-source")).toHaveAttribute("data-kind", "mock");
@@ -146,16 +148,55 @@ test.describe("judge-risk fixes (P1 flows)", () => {
     await expect(page.getByTestId("ledger-row").first()).toContainText("Card drop:");
   });
 
-  test("guided tour offers an opt-in demo that actually runs a task", async ({ page }) => {
+  test("three-step guide Try it prefills the requested Lock In task", async ({ page }) => {
     await mockApi(page);
     await page.goto("/");
     await expect(page.getByTestId("onboarding-tour")).toBeVisible();
-    await page.getByTestId("tour-start-demo").click();
+    await expect(page.getByTestId("tour-step-title")).toHaveText("Speak your task");
+    await page.getByTestId("tour-next").click();
+    await expect(page.getByTestId("tour-step-title")).toHaveText("Bot roasts and plans");
+    await page.getByTestId("tour-next").click();
+    await expect(page.getByTestId("tour-step-title")).toHaveText("Timer and earn a card");
+    await page.getByTestId("tour-next").click();
     await expect(page.getByTestId("onboarding-tour")).toBeHidden();
-    await expect(page.locator(".result-panel")).toBeVisible();
-    await expect(page.getByTestId("task-input")).toHaveValue("");
-    await expect(page.locator(".steps li")).toHaveCount(3);
-    await expect(page.getByTestId("result-source")).toContainText("MOCK");
+    await expect(page.getByRole("tab", { name: /Lock In/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("task-input")).toHaveValue("Study RAG, I keep scrolling");
+  });
+
+  test("completed-session share card includes progress but never the task text", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await mockApi(page);
+    await page.goto("/?seed=0&language=english&tab=lockin");
+    const privateTask = "Private task marker: budget projection";
+    await submitTask(page, privateTask);
+
+    await page.getByRole("button", { name: "▶ START" }).click();
+    await page.getByRole("button", { name: "✓ DONE — CLAIM AURA" }).click();
+
+    const card = page.getByTestId("session-share-card");
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("Aura");
+    await expect(card).toContainText("Streak");
+    await expect(card).toContainText("Bot state");
+    await expect(card).toContainText("You're doing busy-work around the task, not the task.");
+    await expect(card).toContainText(new URL(page.url()).origin);
+    await expect(card).not.toContainText(privateTask);
+    await expect(page.locator(".pack-modal")).toBeVisible();
+    await page.getByRole("button", { name: "TAP TO OPEN PACK" }).click();
+    await page.getByRole("button", { name: /ADD TO BINDER/ }).click();
+    await expect
+      .poll(async () => {
+        const cardBox = await card.boundingBox();
+        const headerBox = await page.locator(".topbar").boundingBox();
+        return Boolean(cardBox && headerBox && cardBox.y >= headerBox.y + headerBox.height);
+      })
+      .toBe(true);
+    await expect(page.getByTestId("session-share-whatsapp")).toBeVisible();
+    await expect(page.getByTestId("session-share-x")).toBeVisible();
+    await page.getByTestId("session-share-copy").click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).not.toContain(privateTask);
+    expect(copied).toContain(new URL(page.url()).origin);
   });
 
   test("challenge share URL opens a banner that accepts into Lock In", async ({ page }) => {
